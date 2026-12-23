@@ -353,7 +353,7 @@ def run_pipeline(
             sub_p = (
                 train_cfg.n_subsequent_patches
                 if train_cfg.n_subsequent_patches is not None
-                else max(1, int(round(0.67 * train_cfg.n_patches)))
+                else max(1, int(round(0.75 * train_cfg.n_patches)))
             )
             n_patches = train_cfg.n_patches if it == 1 else sub_p
             iter_wdir = weight_dir if (train_cfg.n_iters == 1 or it == train_cfg.n_iters) else (weight_dir / f"iter{it}")

@@ -96,9 +96,19 @@ All packages are accessible through the unified **`nextrt`** CLI as well as dire
 
 ## Quickstart — `nextrt-smore` (Through-Plane Super-Resolution)
 
-Default `--preset fast` (~5 min on RTX 5090): 2-stage live-cascade **`NAFNet`** (`w=48`, `p=48`), automatic **ESPRESO** PSF, `Kornia L1-MS-SSIM + 0.5·Sobel + 0.5·FFT`, `iSMORE × 2`, 5-step Back-Projection DC (`A(x)=y`), and 4-angle FBA.
+### Speed / Quality Presets (4× T1w MRI gain vs. cubic `28.52 dB` on RTX 5090)
 
-### 1. Default Fast Single-Patient SR (~5 min)
+| Preset | Architecture & Pipeline | Time | Gain vs. Cubic | FG PSNR | TP SSIM |
+|---|---|---:|---:|---:|---:|
+| **`eclare_nafnet`** | 1-stage LR `ECLARENAFNet w=48`, `L1+Sobel`, `FBA2`, `DC5` | **~36 s** | `+1.98 dB` | `30.49 dB` | `0.9043` |
+| **`eclare`** | Faithful `ECLARE WDSR-B 16×256` (LR-grid), `L1+Sobel`, `FBA2`, `DC5` | **~50 s** | `+2.17 dB` | `30.68 dB` | `0.9051` |
+| **`turbo`** | 1-stage HR `NAFNet w=32, p=48`, `iSMORE×3`, `FBA4`, `DC5` | **~98 s** | **`+2.86 dB`** | **`31.37 dB`** | **`0.9128`** |
+| **`fast`** *(default)* | 1-stage HR `NAFNet w=64, p=64`, `iSMORE×3`, `FBA4`, `DC5` | **~5 min** | **`+3.15 dB`** | **`31.66 dB`** | **`0.9162`** |
+| **`quality`** | 1-stage HR `NAFNet w=64, p=64`, `128k→96k×2`, `iSMORE×3`, `FBA4`, `DC5` | **~9.5 min** | **`~+3.5 dB`** | **`~32.0 dB`** | **`~0.919`** |
+
+All presets use `--output-dtype match` by default (exact source integer dtype or 16-bit NIfTI scaled `int16` with `0.000 dB` loss) so `.nii.gz` output size scales strictly proportionally to extra slices. See [`packages/nextrt-smore/README.md`](packages/nextrt-smore/README.md) for the underlying physics, architecture rationale, and advanced options.
+
+### 1. Default Production Sweet Spot (~5 min, +3.15 dB)
 ```bash
 nextrt smore run \
   --in-fpath scan.nii.gz \
@@ -108,17 +118,17 @@ nextrt smore run \
 ```
 *(Automatically saves reusable weights to `./out_fast/weights/`, or pass `--weight-dir ./my_weights`.)*
 
-### 2. Fast SR + NGF Contrast-Invariant Edge Alignment (~5 min)
+### 2. Turbo ~98 s Mode (+2.86 dB, best speed/quality ratio)
 ```bash
 nextrt smore run \
+  --preset turbo \
   --in-fpath scan.nii.gz \
-  --out-dir ./out_fast_ngf \
-  --lambda-ngf 0.25 --alpha-ngf 0.015 --ngf-variant standard \
+  --out-dir ./out_turbo \
   --clamp-floor 0.0 \
   --gpu-id 0
 ```
 
-### 3. Fast SR + NGF + Joint Image & Label Super-Resolution (~6 min)
+### 3. Joint Image & Label Super-Resolution + NGF Edge Alignment (~6 min)
 ```bash
 nextrt smore run \
   --in-fpath scan.nii.gz \
@@ -129,7 +139,7 @@ nextrt smore run \
   --gpu-id 0
 ```
 
-### 4. Zero-Retraining Inference / Cross-Domain Generalization (~5 s/scan)
+### 4. Zero-Retraining Inference / Cross-Domain Generalization (~2.5–5 s/scan)
 Apply saved weights directly to any new scan (arbitrary shape, `lr_axis`, or slice separation) or an entire folder of NIfTIs:
 ```bash
 # Single new scan (with fast scan-adaptive Back-Projection DC):
@@ -167,7 +177,7 @@ nextrt smore export \
   --copy-weights
 ```
 
-*(Speed & Quality Presets on RTX 5090: `--preset eclare_nafnet` (~36 s, ECLARE 1-stage LR-grid `NAFNet w=48`, 30.49 dB); `--preset eclare` (~50 s, faithful `sremedios/ECLARE` `WDSR-B 16×256` + `L1+Sobel`, 30.68 dB); `--preset turbo` (~64 s, 1-stage HR `NAFNet w=32` + `iSMORE×2`, 31.14 dB); `--preset fast` [default] (~5 min, 2-stage `NAFNet w=48` + `iSMORE×2`, 31.59 dB); `--preset quality` (~17 min, `NAFNet w=64, p=64`, 32.01 dB). `--output-dtype match` [default] preserves source integer / 16-bit scaled precision so `.nii.gz` size grows strictly proportionally to extra slices; `--clip-min -1000 --clip-max 3000` for CT HU windowing; `--support-fpath hr_ref.nii.gz --in-slices 5` for 2.5D hybrid support-volume SR.)*
+*(Extra options: `--clip-min -1000 --clip-max 3000` for CT HU windowing; `--output-dtype float32` for unscaled 32-bit floats; `--support-fpath hr_ref.nii.gz --in-slices 5` for 2.5D hybrid support-volume SR.)*
 
 ---
 

@@ -51,13 +51,14 @@ def add_model_args(parser: argparse.ArgumentParser) -> None:
         "--preset",
         type=str,
         default="fast",
-        choices=["turbo", "fast", "quality", "eclare", "eclare_nafnet"],
+        choices=["eclare_nafnet", "eclare", "turbo", "fast", "quality"],
         help=(
-            "eclare_nafnet (~36 s: ECLARE 1-stage LR-grid NAFNet), "
-            "eclare (~50 s: faithful sremedios/ECLARE 1-stage LR-grid WDSR-B), "
-            "turbo (~64 s: 1-stage HR NAFNet w=32 + iSMORE x2, 31.14 dB), "
-            "fast (~5 min default: 2-stage NAFNet w=48, 96k->64k, iSMORE x2), "
-            "quality (~17 min: 2-stage NAFNet w=64, p=64, 192k->128k)."
+            "Speed/quality preset (4x T1w MRI gain vs cubic baseline 28.52 dB on RTX 5090): "
+            "eclare_nafnet (~36 s, +1.98 dB / 30.49 dB: 1-stage LR NAFNet w=48); "
+            "eclare (~50 s, +2.17 dB / 30.68 dB: faithful ECLARE LR WDSR-B 16x256 + L1+Sobel); "
+            "turbo (~98 s, +2.86 dB / 31.37 dB: 1-stage HR NAFNet w=32, p=48, iSMORE x3, FBA4); "
+            "fast [default] (~5 min, +3.15 dB / 31.66 dB: 1-stage HR NAFNet w=64, p=64, iSMORE x3, FBA4, 2x faster infer); "
+            "quality (~9.5 min, ~+3.5 dB / ~32.0 dB: 1-stage HR NAFNet w=64, p=64, 128k->96kx2, iSMORE x3)."
         ),
     )
     grp.add_argument("--backbone", type=str, default=None, choices=["nafnet", "edsr", "wdsr", "eclare", "eclare_nafnet"])
@@ -172,32 +173,32 @@ def configs_from_args(
         def_bb, def_pipe, def_grid = "nafnet", "single", "hr"
         def_w, def_enc, def_mid, def_dec = 32, (2, 2, 2), 2, (2, 2, 2)
         def_wdsr_ch = 32
-        def_patches, def_psize, def_bs, def_lr = 48000, 48, 32, 6e-4
-        def_iters, def_aug_rots, def_rots, def_espreso = 2, 2, 2, 400
+        def_patches, def_sub_patches, def_psize, def_bs, def_lr = 48000, 32000, 48, 32, 6e-4
+        def_iters, def_aug_rots, def_rots, def_espreso = 3, 4, 4, 400
     elif preset == "eclare_nafnet":
         def_bb, def_pipe, def_grid = "eclare_nafnet", "single", "lr"
         def_w, def_enc, def_mid, def_dec = 48, (2,), 4, (2,)
         def_wdsr_ch = 256
-        def_patches, def_psize, def_bs, def_lr = 192000, 16, 64, 2e-3
+        def_patches, def_sub_patches, def_psize, def_bs, def_lr = 192000, None, 16, 64, 2e-3
         def_iters, def_aug_rots, def_rots, def_espreso = 1, 2, 2, 400
     elif preset == "eclare":
         def_bb, def_pipe, def_grid = "eclare", "single", "lr"
         def_w, def_enc, def_mid, def_dec = 48, (2, 2, 4), 4, (2, 2, 2)
         def_wdsr_ch = 256
-        def_patches, def_psize, def_bs, def_lr = 256000, 12, 128, 3e-4
+        def_patches, def_sub_patches, def_psize, def_bs, def_lr = 256000, None, 12, 128, 3e-4
         def_iters, def_aug_rots, def_rots, def_espreso = 1, 2, 2, 400
     elif preset == "quality":
-        def_bb, def_pipe, def_grid = "nafnet", "aa_sr", "hr"
+        def_bb, def_pipe, def_grid = "nafnet", "single", "hr"
         def_w, def_enc, def_mid, def_dec = 64, (2, 2, 4, 6), 6, (2, 2, 2, 2)
         def_wdsr_ch = 32
-        def_patches, def_psize, def_bs, def_lr = 192000, 64, 32, 4e-4
-        def_iters, def_aug_rots, def_rots, def_espreso = 2, 4, 4, 800
-    else:  # "fast" default
-        def_bb, def_pipe, def_grid = "nafnet", "aa_sr", "hr"
-        def_w, def_enc, def_mid, def_dec = 48, (2, 2, 4), 4, (2, 2, 2)
+        def_patches, def_sub_patches, def_psize, def_bs, def_lr = 128000, 96000, 64, 32, 4e-4
+        def_iters, def_aug_rots, def_rots, def_espreso = 3, 4, 4, 800
+    else:  # "fast" default (~5 min, +3.15 dB over cubic, 1-stage HR NAFNet w=64, p=64, iSMORE x3)
+        def_bb, def_pipe, def_grid = "nafnet", "single", "hr"
+        def_w, def_enc, def_mid, def_dec = 64, (2, 2, 4, 6), 6, (2, 2, 2, 2)
         def_wdsr_ch = 32
-        def_patches, def_psize, def_bs, def_lr = 96000, 48, 32, 4e-4
-        def_iters, def_aug_rots, def_rots, def_espreso = 2, 4, 4, 800
+        def_patches, def_sub_patches, def_psize, def_bs, def_lr = 64000, 48000, 64, 32, 4e-4
+        def_iters, def_aug_rots, def_rots, def_espreso = 3, 4, 4, 800
 
     physics_cfg = PhysicsConfig(
         lr_axis=getattr(args, "lr_axis", None),
@@ -306,7 +307,11 @@ def configs_from_args(
 
     train_cfg = TrainConfig(
         n_patches=getattr(args, "n_patches", None) or def_patches,
-        n_subsequent_patches=getattr(args, "n_subsequent_patches", None),
+        n_subsequent_patches=(
+            getattr(args, "n_subsequent_patches", None)
+            if getattr(args, "n_subsequent_patches", None) is not None
+            else def_sub_patches
+        ),
         batch_size=getattr(args, "batch_size", None) or def_bs,
         patch_size=getattr(args, "patch_size", None) or def_psize,
         n_aug_rots=getattr(args, "n_aug_rots", None) or def_aug_rots,

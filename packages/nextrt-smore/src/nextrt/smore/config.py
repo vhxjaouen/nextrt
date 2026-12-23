@@ -43,11 +43,11 @@ class PhysicsConfig:
 class ModelConfig:
     """Backbone and pipeline architecture settings."""
 
-    # Backbone: "nafnet" (default), "edsr", "wdsr"
+    # Backbone: "nafnet" (default), "edsr", "wdsr", "eclare", "eclare_nafnet"
     backbone: str = "nafnet"
-    # Pipeline: "aa_sr" (2-stage default) or "single" (1-stage experimental)
-    pipeline: str = "aa_sr"
-    # For single-stage pipeline: "hr" (pre-interpolated grid) or "lr" (LR-grid + pixel shuffle)
+    # Pipeline: "single" (1-stage HR default, Pareto-optimal with iSMORE x3) or "aa_sr" (2-stage cascade)
+    pipeline: str = "single"
+    # For single-stage pipeline: "hr" (pre-interpolated grid, default) or "lr" (LR-grid + pixel shuffle)
     single_grid: str = "hr"
 
     # EDSR hyperparameters
@@ -56,11 +56,11 @@ class ModelConfig:
     kernel_size: int = 3
     res_scale: float = 0.1
 
-    # NAFNet hyperparameters (default fast production sweet spot ~5 min on RTX 5090)
-    naf_width: int = 48
-    naf_enc_blocks: Tuple[int, ...] = (2, 2, 4)
-    naf_middle_blocks: int = 4
-    naf_dec_blocks: Tuple[int, ...] = (2, 2, 2)
+    # NAFNet hyperparameters (default --preset fast: 1-stage w=64, p=64, iSMORE x3, ~5 min on RTX 5090)
+    naf_width: int = 64
+    naf_enc_blocks: Tuple[int, ...] = (2, 2, 4, 6)
+    naf_middle_blocks: int = 6
+    naf_dec_blocks: Tuple[int, ...] = (2, 2, 2, 2)
 
     # 2.5D multi-slice input slab depth (1 = standard 2D; odd > 1 e.g. 5 = 2.5D adjacent slices -> center)
     in_slices: int = 1
@@ -180,10 +180,10 @@ class SinGANConfig:
 class TrainConfig:
     """Training hyperparameters."""
 
-    n_patches: int = 96000
-    n_subsequent_patches: Optional[int] = None  # Defaults to ~2/3 of n_patches (~64k) for iSMORE iter > 1
+    n_patches: int = 64000
+    n_subsequent_patches: Optional[int] = None  # Defaults to 0.75 * n_patches (48k for fast, 96k for quality)
     batch_size: int = 32
-    patch_size: int = 48
+    patch_size: int = 64
     n_aug_rots: int = 4  # Multi-angle in-plane rotations in [0, 90] during training
     learning_rate: float = 4e-4
     weight_decay: float = 0.0
@@ -197,7 +197,7 @@ class TrainConfig:
     augment: bool = True
     num_workers: int = 4
     seed: int = 0
-    n_iters: int = 2  # iSMORE iterations (2-3 closes the thick-slice gap on single-patient scans)
+    n_iters: int = 3  # iSMORE iterations (3 closes the thick-slice gap on single-patient scans)
     # Hybrid Thin-Slice Support-Volume Training (Phase 1 on support volumes -> optional Phase 2 scan adaptation)
     support_fpaths: List[str] = field(default_factory=list)
     support_match_spacing: bool = True
