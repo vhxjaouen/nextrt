@@ -1,0 +1,60 @@
+# NextRT-CBCT — NGF-Preserving + Edge-Sharp CT Autoencoder (`ae_ct_ngf.pt`)
+#
+# Fine-tunes the fp32 RRDB CT Autoencoder (`ae_ct.pt`) with:
+#   - High NGF against the source CT (`lambda_ngf: 20.0`, `alpha_ngf: 0.01` = 20 HU/px)
+#     so soft-tissue and cortical bone gradient fields are strictly preserved
+#   - Sobel edge L1 loss (`lambda_sobel: 5.0`)
+#   - L1 (`lambda_l1: 1.0`) + canonical MS-SSIM (`lambda_msssim: 1.0`)
+
+data:
+  root: /home/vincent/DATA/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  src_fname: cbct.nii.gz
+  tgt_fname: ct_pTVreg_v2.nii.gz
+  mask_fname: mask.nii.gz
+  anatomies: [AB, TH]
+  hu_clip: [-1000.0, 3000.0]
+  seed: 29100
+  n_val_per_anatomy: 10
+  n_test_per_anatomy: 10
+  max_subjects_per_anatomy: 0
+  min_body_frac: 0.01
+  flip_prob: 0.0
+  cache_dir: /home/vincent/DATA/nextrt_cache
+
+model:
+  name: rrdb2d
+  in_channels: 1
+  out_channels: 1
+  feature_channels: 64
+  num_rrdb: 9
+  num_dense_layers: 2
+  growth_rate: 32
+  num_rdb: 3
+  residual_scale: 0.2
+  checkpoint_blocks: false
+  lska_mode: none
+
+train:
+  experiment: ae_ct_ngf
+  out_dir: /home/vincent/DATA/nextrt_runs
+  num_workers: 4
+
+ae:
+  epochs: 8
+  lr: 0.0001
+  lr_schedule: cosine
+  min_lr_ratio: 0.1
+  batch_size: 8
+  patch: 192
+  lambda_l1: 1.0
+  lambda_msssim: 1.0
+  lambda_ngf: 20.0
+  alpha_ngf: 0.01
+  lambda_sobel: 5.0
+  out_path: /home/vincent/DATA/nextrt_runs/ae_ct_ngf.pt
+  init_from: /home/vincent/DATA/nextrt_runs/ae_ct.pt
+  amp: false
+  channels_last: false
+  val_every: 1
+  val_slices: 16
+  max_steps_per_epoch: 250

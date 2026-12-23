@@ -1,0 +1,52 @@
+# Favourite recipe candidate: identity warmup (L1 vs SOURCE, GAN/NGF/D off),
+# then GAN + NGF(source, generated) with NO supervised L1/MS-SSIM at all.
+# Compares directly against probe_l1gan (L1+GAN) to decide whether removing
+# the pixel-level supervision and relying on the edge-preserving NGF+GAN is
+# worth it (it should preserve texture; it may let intensity drift, since NGF
+# is scale-invariant).
+
+data:
+  root: /home/jet/pCloudDrive/DATASETS/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  anatomies: [AB]
+  max_subjects_per_anatomy: 8
+  n_val_per_anatomy: 2
+  n_test_per_anatomy: 1
+  cache_dir: /tmp/nextrt_cache_smoke
+
+model:
+  name: rrdb2d
+  feature_channels: 64
+  num_rrdb: 9
+  num_dense_layers: 2
+  growth_rate: 32
+  checkpoint_blocks: true
+
+disc:
+  num_d: 2
+  num_filters: 64
+  num_layers: 3
+
+loss:
+  lambda_gan: 1.0
+  lambda_l1: 0.0            # no supervised pixel loss at all after warmup
+  lambda_ngf: 100.0
+  alpha_ngf: 0.25
+  lambda_l1_msssim: 0.0
+
+train:
+  experiment: probe_ganngf
+  out_dir: /tmp/nextrt_runs
+  patch: 256
+  batch_size: 8
+  num_workers: 2
+  epochs: 40
+  # Pure identity warmup: L1 against SOURCE gives a non-trivial generator
+  # before GAN+NGF take over.
+  warmup_epochs: 2
+  warmup_lambda_l1: 100.0
+  lr_schedule: cosine
+  val_every: 5
+  val_subjects_per_anatomy: 2
+  log_every: 20
+  save_every: 40
+  ema_decay: 0

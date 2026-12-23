@@ -1,0 +1,92 @@
+# NextRT-CBCT — Sharp 3D Slab NAFNet-LSKA-SE (`patch_z=8`, `width=32`, No Z-Downsampling)
+#                WITHOUT GAN (Deterministic Sharp Edge + NGF-AE Perceptual)
+#
+# Fixes all 4 causes of 3D blurriness:
+#   1. Full 2D width (`feature_channels: 32`, blocks `[2, 2, 4, 4]`, 13.7M params)
+#   2. `patch_z: 8` slices (24 mm Z-slab) with `z_downsample: false` -> Z stays
+#      at full 3 mm slice resolution across all 4 U-Net scales (`(1,2,2)` downsampling)
+#   3. Parallel zero-initialized `dw_z` inside every block (never low-pass filters XY edges)
+#   4. Edge + Perceptual objective:
+#       - `lambda_l1_msssim: 100.0`
+#       - `lambda_sobel: 50.0` (in-plane target CT edge L1)
+#       - `lambda_ngf_target: 20.0` (`alpha_ngf_target: 0.01`, NGF against target CT)
+#       - `lambda_z_grad: 25.0` (through-plane target CT continuity)
+#       - `lambda_perceptual: 5.0` (frozen `ae_ct_ngf.pt` trained with high NGF)
+#       - `lambda_gan: 0.0` (no adversarial texture flicker; ~30% faster step)
+
+data:
+  root: /home/vincent/DATA/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  src_fname: cbct.nii.gz
+  tgt_fname: ct_pTVreg_v2.nii.gz
+  mask_fname: mask.nii.gz
+  anatomies: [AB, TH]
+  hu_clip: [-1000.0, 3000.0]
+  seed: 29100
+  n_val_per_anatomy: 10
+  n_test_per_anatomy: 10
+  max_subjects_per_anatomy: 0
+  min_body_frac: 0.01
+  flip_prob: 0.0
+  cache_dir: /home/vincent/DATA/nextrt_cache
+
+model:
+  name: nafnet3d
+  in_channels: 1
+  out_channels: 1
+  feature_channels: 32
+  enc_blk_nums: [2, 2, 4, 4]
+  middle_blk_num: 4
+  dec_blk_nums: [2, 2, 2, 2]
+  patch_z: 8
+  z_downsample: false
+  checkpoint_blocks: true
+  lska_mode: hybrid_v2
+
+disc:
+  num_d: 1
+  num_filters: 64
+  num_layers: 3
+  gan_mode: bce
+
+loss:
+  lambda_gan: 0.0
+  lambda_l1: 0.0
+  lambda_l1_msssim: 100.0
+  lambda_ms_ssim: 0.0
+  lambda_ngf: 0.0
+  alpha_ngf: 0.25
+  lambda_ngf_target: 20.0
+  alpha_ngf_target: 0.01
+  lambda_gf: 0.0
+  lambda_sobel: 50.0
+  lambda_identity: 0.0
+  lambda_perceptual: 5.0
+  perceptual_ae: /home/vincent/DATA/nextrt_runs/ae_ct_ngf.pt
+  lambda_z_grad: 25.0
+
+train:
+  experiment: nafnet3d_sharp_nogan_abth
+  out_dir: /home/vincent/DATA/nextrt_runs
+  patch: 256
+  batch_size: 1
+  num_workers: 4
+  epochs: 120
+  lr_g: 0.0002
+  lr_d: 0.0002
+  betas: [0.9, 0.999]
+  warmup_epochs: 0
+  warmup_lambda_l1: 100.0
+  amp: false
+  amp_dtype: bfloat16
+  channels_last: false
+  compile: false
+  ema_decay: 0.0
+  grad_clip: 1.0
+  lr_schedule: cosine
+  min_lr_ratio: 0.1
+  val_every: 1
+  val_subjects_per_anatomy: 0
+  max_steps_per_epoch: 1250
+  log_every: 50
+  save_every: 5
+  resume: ""

@@ -1,0 +1,97 @@
+# NextRT-CBCT — 2D RRDB baseline (AB + TH), NGF REMOVED
+#
+# Identical to configs/rrdb2d_abth_vj016_faithful.yaml (same seed, same split,
+# same data order) except `lambda_ngf: 0.0`. Measured on our own val slices, the
+# NGF term as configured was inert: alpha=0.25 is 10x the mean image gradient
+# (0.024 in the normalized [-1,1] space), so a *real* CBCT/CT pair scores
+# cos^2 = 0.0068 -> ngf = 0.9966 -> 99.66 after x100, vs a theoretical floor of
+# 50 for perfect alignment. It sat at 99.9..100.0 at every logged step, i.e. a
+# constant offset with a vanishing gradient (cos is near the stationary point of
+# cos^2). Effective objective is now:
+#     G = 100 * MS-SSIM-L1 + 1 * GAN
+#
+# Everything else matches the previous 3 cycles, so the curves are directly
+# comparable to rrdb2d_abth_vj016_faithful (109.1 / 89.9 / 91.2 HU).
+#
+#   - fp32/TF32 precision (amp: false — avoids bf16 truncation in norm-free RRDB)
+#   - Kornia-exact MS-SSIM+L1 loss (lambda_l1_msssim: 100.0) + GAN (1.0)
+#   - Adam betas (0.9, 0.999), lr 2e-4, num_d: 1
+#   - 2,500 steps per validation cycle
+#
+# Target to beat on the 4 held-out AB+TH val volumes
+# (AB_2ABB011, AB_2ABB037, TH_2THB019, TH_2THC095):
+#   VJ016 reference: MAE-HU = 60.8 HU | PSNR = 31.86 dB | SSIM = 0.877
+
+data:
+  root: /home/vincent/DATA/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  src_fname: cbct.nii.gz
+  tgt_fname: ct_pTVreg_v2.nii.gz
+  mask_fname: mask.nii.gz
+  anatomies: [AB, TH]
+  hu_clip: [-1000.0, 3000.0]
+  seed: 29100
+  n_val_per_anatomy: 10
+  n_test_per_anatomy: 10
+  max_subjects_per_anatomy: 0
+  min_body_frac: 0.01
+  flip_prob: 0.0
+  cache_dir: /home/vincent/DATA/nextrt_cache
+
+model:
+  name: rrdb2d
+  in_channels: 1
+  out_channels: 1
+  feature_channels: 64
+  num_rrdb: 9
+  num_dense_layers: 2
+  growth_rate: 32
+  num_rdb: 3
+  residual_scale: 0.2
+  checkpoint_blocks: true
+  lska_mode: none
+
+disc:
+  num_d: 1
+  num_filters: 64
+  num_layers: 3
+  gan_mode: bce
+
+loss:
+  lambda_gan: 1.0
+  lambda_l1: 0.0
+  lambda_l1_msssim: 100.0
+  lambda_ms_ssim: 0.0
+  lambda_ngf: 0.0
+  alpha_ngf: 0.25
+  lambda_gf: 0.0
+  lambda_sobel: 0.0
+  lambda_identity: 0.0
+  lambda_perceptual: 0.0
+  perceptual_ae: ""
+
+train:
+  experiment: rrdb2d_abth_nongf
+  out_dir: /home/vincent/DATA/nextrt_runs
+  patch: 256
+  batch_size: 4
+  num_workers: 4
+  epochs: 120
+  lr_g: 0.0002
+  lr_d: 0.0002
+  betas: [0.9, 0.999]
+  warmup_epochs: 0
+  warmup_lambda_l1: 100.0
+  amp: false
+  amp_dtype: bfloat16
+  channels_last: false
+  compile: false
+  ema_decay: 0.0
+  grad_clip: 1.0
+  lr_schedule: cosine
+  min_lr_ratio: 0.1
+  val_every: 1
+  val_subjects_per_anatomy: 0
+  max_steps_per_epoch: 2500
+  log_every: 50
+  save_every: 5
+  resume: ""

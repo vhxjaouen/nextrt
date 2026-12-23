@@ -1,0 +1,47 @@
+# Hybrid: L1 + GAN + light NGF (after 2-epoch identity warmup). Tests whether
+# NGF adds edge/texture quality on TOP of the L1 intensity anchor without the
+# drift the NGF-only probe showed (MAE 158 -> 308). lambda_ngf light.
+
+data:
+  root: /home/jet/pCloudDrive/DATASETS/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  anatomies: [AB]
+  max_subjects_per_anatomy: 8
+  n_val_per_anatomy: 2
+  n_test_per_anatomy: 1
+  cache_dir: /tmp/nextrt_cache_smoke
+
+model:
+  name: rrdb2d
+  feature_channels: 64
+  num_rrdb: 9
+  num_dense_layers: 2
+  growth_rate: 32
+  checkpoint_blocks: true
+
+disc:
+  num_d: 2
+  num_filters: 64
+  num_layers: 3
+
+loss:
+  lambda_gan: 1.0
+  lambda_l1: 100.0
+  lambda_ngf: 10.0          # light NGF on top of L1 anchor
+  alpha_ngf: 0.25
+  lambda_l1_msssim: 0.0
+
+train:
+  experiment: probe_l1gan_ngf
+  out_dir: /tmp/nextrt_runs
+  patch: 256
+  batch_size: 8
+  num_workers: 2
+  epochs: 40
+  warmup_epochs: 2
+  warmup_lambda_l1: 100.0
+  lr_schedule: cosine
+  val_every: 5
+  val_subjects_per_anatomy: 2
+  log_every: 20
+  save_every: 40
+  ema_decay: 0

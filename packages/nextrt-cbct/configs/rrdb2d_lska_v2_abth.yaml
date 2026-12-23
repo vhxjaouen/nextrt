@@ -1,0 +1,94 @@
+# NextRT-CBCT — Fixed 2D RRDB + Per-Channel LSKA + MeanStdSE + Multi-Scale Scatter Bypass (AB + TH)
+#
+# Fixes the three structural limitations found in v1 `lska_mode: hybrid`:
+#   1. Kills the `64 -> 1` `spatial_proj` bottleneck & W=0 saddle point:
+#      `lska.conv1` (64 -> 64) is zero-initialized directly so every channel
+#      gets its own 23x23 directional attention map AND receives non-zero
+#      gradient on step 1.
+#   2. Upgrades `ResidualSE` to `MeanStdSE` (pools both spatial mean and std,
+#      giving every block awareness of average HU and streak/noise variance).
+#   3. Adds `MultiScaleScatterBypass`: a 4x-downsampled (64x64) 2-block LSKA+SE
+#      context branch on the trunk (zero-initialized output projection) so RRDB
+#      can estimate and subtract 92x92-pixel cone-beam scatter cupping.
+#   4. Initializes the RRDB backbone weights from the pre-trained fp32 CT
+#      Autoencoder (`/home/vincent/DATA/nextrt_runs/ae_ct.pt`, 54.5 dB PSNR)
+#      while all LSKA/SE/scatter gates start as exact mathematical identities.
+#
+# Target on the 20 held-out AB+TH val volumes (10 AB + 10 TH):
+#   VJ016 reference: MAE-HU = 61.36 HU | PSNR = 31.88 dB | SSIM = 0.894
+#                    (AB = 59.58 HU, TH = 63.14 HU)
+
+data:
+  root: /home/vincent/DATA/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  src_fname: cbct.nii.gz
+  tgt_fname: ct_pTVreg_v2.nii.gz
+  mask_fname: mask.nii.gz
+  anatomies: [AB, TH]
+  hu_clip: [-1000.0, 3000.0]
+  seed: 29100
+  n_val_per_anatomy: 10
+  n_test_per_anatomy: 10
+  max_subjects_per_anatomy: 0
+  min_body_frac: 0.01
+  flip_prob: 0.0
+  cache_dir: /home/vincent/DATA/nextrt_cache
+
+model:
+  name: rrdb2d
+  in_channels: 1
+  out_channels: 1
+  feature_channels: 64
+  num_rrdb: 9
+  num_dense_layers: 2
+  growth_rate: 32
+  num_rdb: 3
+  residual_scale: 0.2
+  checkpoint_blocks: true
+  lska_mode: hybrid_v2
+
+disc:
+  num_d: 1
+  num_filters: 64
+  num_layers: 3
+  gan_mode: bce
+
+loss:
+  lambda_gan: 1.0
+  lambda_l1: 0.0
+  lambda_l1_msssim: 100.0
+  lambda_ms_ssim: 0.0
+  lambda_ngf: 0.0
+  alpha_ngf: 0.25
+  lambda_gf: 0.0
+  lambda_sobel: 0.0
+  lambda_identity: 0.0
+  lambda_perceptual: 0.0
+  perceptual_ae: ""
+
+train:
+  experiment: rrdb2d_lska_v2_abth
+  out_dir: /home/vincent/DATA/nextrt_runs
+  patch: 256
+  batch_size: 4
+  num_workers: 4
+  epochs: 120
+  lr_g: 0.0002
+  lr_d: 0.0002
+  betas: [0.9, 0.999]
+  warmup_epochs: 0
+  warmup_lambda_l1: 100.0
+  init_from_ae: /home/vincent/DATA/nextrt_runs/ae_ct.pt
+  amp: false
+  amp_dtype: bfloat16
+  channels_last: false
+  compile: false
+  ema_decay: 0.0
+  grad_clip: 1.0
+  lr_schedule: cosine
+  min_lr_ratio: 0.1
+  val_every: 1
+  val_subjects_per_anatomy: 0
+  max_steps_per_epoch: 2500
+  log_every: 50
+  save_every: 5
+  resume: ""

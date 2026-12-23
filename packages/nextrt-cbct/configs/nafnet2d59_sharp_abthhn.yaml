@@ -1,0 +1,91 @@
+# NextRT-CBCT — 2.5D NAFNet-LSKA-SE Sharp, WIDE Z CONTEXT (9 slices: ±12 mm)
+#
+# Probe prompted by the observation that 5-slice 2.5D gave only a small
+# slice-coherence gain over 2D. Same architecture and loss as
+# `nafnet2d5_sharp_abthhn`, but the input stack is 9 slices (k=4) instead of 5.
+# Warm start: the 5-slice model's best checkpoint, placed in the CENTRE 5 of 9
+# channels with the outer 4 zeroed, so step 0 reproduces the 5-slice model
+# exactly (`_expand_center_channels` handles 1->N and 5->9 alike).
+#
+# Reference bars on the 30 held-out val volumes (10 AB + 10 TH + 10 HN):
+#   VJ016            : 70.29 HU  (AB 59.58, TH 63.14, HN 88.14)
+#   2D FINAL         : 46.83 HU  (AB 43.6,  TH 46.2,  HN 50.7)
+#   2.5D-5 slices    : 46.07 HU  (AB 42.9,  TH 46.2,  HN 49.1)
+#   3D Sharp (pz=8)  : 54.85 HU  (AB 49.5,  TH 55.8,  HN 59.3)
+
+data:
+  root: /home/vincent/DATA/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  src_fname: cbct.nii.gz
+  tgt_fname: ct_pTVreg_v2.nii.gz
+  mask_fname: mask.nii.gz
+  anatomies: [AB, TH, HN]
+  hu_clip: [-1000.0, 3000.0]
+  seed: 29100
+  n_val_per_anatomy: 10
+  n_test_per_anatomy: 10
+  max_subjects_per_anatomy: 0
+  min_body_frac: 0.01
+  flip_prob: 0.0
+  cache_dir: /home/vincent/DATA/nextrt_cache
+
+model:
+  name: nafnet2d
+  # 9 = 2.5D stack of the centre slice +/- 4 neighbours (+-12 mm of Z).
+  in_channels: 9
+  out_channels: 1
+  feature_channels: 32
+  enc_blk_nums: [2, 2, 4, 4]
+  middle_blk_num: 4
+  dec_blk_nums: [2, 2, 2, 2]
+  lska_mode: hybrid_v2
+
+disc:
+  num_d: 1
+  num_filters: 64
+  num_layers: 3
+  gan_mode: bce
+
+loss:
+  lambda_gan: 1.0
+  lambda_l1: 0.0
+  lambda_l1_msssim: 100.0
+  lambda_ms_ssim: 0.0
+  lambda_ngf: 0.0
+  alpha_ngf: 0.25
+  lambda_ngf_target: 20.0
+  alpha_ngf_target: 0.01
+  lambda_gf: 0.0
+  lambda_sobel: 50.0
+  lambda_identity: 0.0
+  lambda_perceptual: 5.0
+  perceptual_ae: /home/vincent/DATA/nextrt_runs/ae_ct_ngf.pt
+  # No through-plane term: the output is a single slice (Z context is in the input).
+  lambda_z_grad: 0.0
+
+train:
+  experiment: nafnet2d59_sharp_abthhn
+  out_dir: /home/vincent/DATA/nextrt_runs
+  patch: 256
+  batch_size: 4
+  num_workers: 4
+  epochs: 120
+  lr_g: 0.0001
+  lr_d: 0.0001
+  betas: [0.9, 0.999]
+  warmup_epochs: 0
+  warmup_lambda_l1: 100.0
+  init_from_ae: /home/vincent/DATA/nextrt_runs/nafnet2d5_sharp_abthhn_FINAL_best.pt
+  amp: false
+  amp_dtype: bfloat16
+  channels_last: false
+  compile: false
+  ema_decay: 0.0
+  grad_clip: 1.0
+  lr_schedule: cosine
+  min_lr_ratio: 0.1
+  val_every: 1
+  val_subjects_per_anatomy: 0
+  max_steps_per_epoch: 2500
+  log_every: 50
+  save_every: 5
+  resume: ""

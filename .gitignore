@@ -1,0 +1,33 @@
+# Python / build artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Weights, caches, medical volumes, and experiment outputs (never commit to git)
+runs/
+outputs/
+nextrt_cache/
+*.pt
+*.pth
+*.h5
+*.onnx
+*.onnx.data
+*.nii
+*.nii.gz
+*.npy
+*.npz
+*.png
+*.jpg
+*.tar.gz
+.DS_Store

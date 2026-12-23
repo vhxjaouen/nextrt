@@ -1,0 +1,92 @@
+# NextRT-CBCT — GPU 0 Independent Test A: Multi-Window Soft-Tissue + 1x1 Charbonnier L1
+#
+# Isolates Hypothesis A on 3D NAFNet-LSKA-SE (pz=8, w=32, no-Z-down):
+#   - Replaces the 33x33-Gaussian-smoothed `ms_ssim_l1_loss` with 1x1 pixel-exact
+#     Charbonnier L1 (`lambda_charb: 200.0`) + canonical structural MS-SSIM (`lambda_ms_ssim: 25.0`).
+#   - Adds a dedicated clinical Soft-Tissue Window (`[-200, 300]` HU -> `[-1, 1]`,
+#     `lambda_soft_l1: 80.0`, `lambda_soft_sobel: 1500.0`), giving internal organs
+#     (liver, kidney, heart, muscle, parotid) 8x stronger gradient resolution.
+#   - Stabilized with `ema_decay: 0.995` and `grad_accum_steps: 4` (effective batch = 4 slabs).
+#   - `use_triplet_loss: false` (keeps GPU 0 strictly independent of GPU 1's Triplet test).
+
+data:
+  root: /home/vincent/pCloudDrive/DATASETS/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  src_fname: cbct.nii.gz
+  tgt_fname: ct_pTVreg_v2.nii.gz
+  mask_fname: mask.nii.gz
+  anatomies: [AB, TH, HN]
+  hu_clip: [-1000.0, 3000.0]
+  seed: 29100
+  n_val_per_anatomy: 10
+  n_test_per_anatomy: 10
+  max_subjects_per_anatomy: 0
+  min_body_frac: 0.01
+  flip_prob: 0.0
+  cache_dir: /home/vincent/DATA/nextrt_cache
+
+model:
+  name: nafnet3d
+  in_channels: 1
+  out_channels: 1
+  feature_channels: 32
+  enc_blk_nums: [2, 2, 4, 4]
+  middle_blk_num: 4
+  dec_blk_nums: [2, 2, 2, 2]
+  patch_z: 8
+  z_downsample: false
+  checkpoint_blocks: true
+  lska_mode: hybrid_v2
+
+disc:
+  num_d: 1
+  num_filters: 64
+  num_layers: 3
+  gan_mode: bce
+
+loss:
+  lambda_gan: 1.0
+  lambda_l1: 0.0
+  lambda_l1_msssim: 0.0
+  lambda_charb: 12000.0
+  lambda_ms_ssim: 500.0
+  lambda_soft_l1: 3000.0
+  lambda_soft_sobel: 800.0
+  soft_window_hu: [-200.0, 300.0]
+  lambda_ngf: 0.0
+  lambda_ngf_target: 0.0
+  lambda_gf: 0.0
+  lambda_sobel: 2500.0
+  lambda_identity: 0.0
+  lambda_perceptual: 50.0
+  perceptual_ae: /home/vincent/DATA/nextrt_runs/ae_ct_ngf.pt
+  lambda_z_grad: 2000.0
+  use_triplet_loss: false
+
+train:
+  experiment: nafnet3d_softwin_abthhn
+  out_dir: /home/vincent/DATA/nextrt_runs
+  patch: 256
+  batch_size: 1
+  grad_accum_steps: 4
+  num_workers: 4
+  epochs: 30
+  lr_g: 0.0001
+  lr_d: 0.0001
+  betas: [0.9, 0.999]
+  warmup_epochs: 0
+  warmup_lambda_l1: 100.0
+  init_from_ae: /home/vincent/DATA/nextrt_runs/nafnet3d_sobel_abthhn/best.pt
+  amp: false
+  amp_dtype: bfloat16
+  channels_last: false
+  compile: false
+  ema_decay: 0.995
+  grad_clip: 1.0
+  lr_schedule: cosine
+  min_lr_ratio: 0.1
+  val_every: 1
+  val_subjects_per_anatomy: 0
+  max_steps_per_epoch: 1250
+  log_every: 50
+  save_every: 5
+  resume: ""

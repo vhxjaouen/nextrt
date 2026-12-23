@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nextrt-smore"
+version = "0.1.0"
+description = "NextRT-SMORE: Fast, Physically Aligned Through-Plane Self-Super-Resolution (NAFNet/EDSR/WDSR), Joint Labels & Zero-Retraining Inference."
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.10,<3.14"
+dependencies = [
+    "nextrt-core>=0.1.0",
+    "torch>=2.0",
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "nibabel>=5.0",
+    "kornia>=0.7",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+slr = ["sigpy"]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+nextrt-smore = "nextrt.smore.cli.run:main"
+nextrt-smore-infer = "nextrt.smore.cli.test:main"
+nextrt-smore-test = "nextrt.smore.cli.test:main"
+nextrt-smore-train = "nextrt.smore.cli.train:main"
+nextrt-smore-export = "nextrt.smore.cli.export:main"
+nextrt-smore-mdf = "nextrt.smore.cli.train_mdf:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["nextrt*"]

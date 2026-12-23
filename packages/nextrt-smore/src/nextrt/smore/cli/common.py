@@ -1,0 +1,286 @@
+"""Shared CLI argument groups for NextRT-SMORE entry points."""
+
+import argparse
+from typing import Tuple
+
+from ..config import (
+    InferenceConfig,
+    LossConfig,
+    ModelConfig,
+    PhysicsConfig,
+    SinGANConfig,
+    TrainConfig,
+)
+
+
+def add_physics_args(parser: argparse.ArgumentParser) -> None:
+    grp = parser.add_argument_group("Physics & Normalization")
+    grp.add_argument("--lr-axis", type=int, default=None)
+    grp.add_argument("--slice-thickness", type=float, default=None)
+    grp.add_argument("--slice-spacing", type=float, default=None)
+    grp.add_argument("--inplane-acq-res", type=float, nargs=2, default=None)
+    grp.add_argument(
+        "--psf-mode",
+        type=str,
+        default="espreso",
+        choices=["espreso", "rf-pulse-slr", "gaussian", "rect", "boxcar", "hann", "hamming", "blackman", "cosine", "parzen", "saved"],
+    )
+    grp.add_argument("--blur-kernel-fpath", type=str, default=None)
+    grp.add_argument("--n-taps-espreso", type=int, default=21)
+    grp.add_argument("--espreso-steps", type=int, default=800)
+    grp.add_argument("--interp-order", type=int, default=3)
+    grp.add_argument("--lbl-interp-order", type=int, default=0)
+    grp.add_argument("--no-init-interp", action="store_true", default=False)
+    grp.add_argument("--clip-min", type=float, default=None, help="e.g. -1000 for CT HU")
+    grp.add_argument("--clip-max", type=float, default=None, help="e.g. 3000 for CT HU")
+    grp.add_argument("--clamp-floor", type=float, default=None)
+    grp.add_argument("--clamp-ceil", type=float, default=None)
+    grp.add_argument("--dc-iters", type=int, default=5, help="Iterative back-projection DC steps enforcing A(x)=y.")
+
+
+def add_model_args(parser: argparse.ArgumentParser) -> None:
+    grp = parser.add_argument_group("Model & Pipeline")
+    grp.add_argument("--preset", type=str, default="fast", choices=["fast", "quality"], help="fast (~5 min default: NAFNet w=48, p=48, 96k->64k) or quality (~17 min: NAFNet w=64, p=64, 192k->128k).")
+    grp.add_argument("--backbone", type=str, default="nafnet", choices=["nafnet", "edsr", "wdsr"])
+    grp.add_argument("--pipeline", type=str, default="aa_sr", choices=["aa_sr", "single"])
+    grp.add_argument("--single-grid", type=str, default="hr", choices=["hr", "lr"])
+    grp.add_argument("--joint-mode", type=str, default="dual_head", choices=["dual_head", "explicit"])
+    grp.add_argument("--n-resblocks", type=int, default=32)
+    grp.add_argument("--n-filters", type=int, default=256)
+    grp.add_argument("--kernel-size", type=int, default=3)
+    grp.add_argument("--naf-width", type=int, default=None)
+    grp.add_argument("--naf-enc-blocks", type=int, nargs="+", default=None)
+    grp.add_argument("--naf-middle-blocks", type=int, default=None)
+    grp.add_argument("--naf-dec-blocks", type=int, nargs="+", default=None)
+    grp.add_argument("--in-slices", type=int, default=1, help="2.5D slab depth (1=2D, odd>1 e.g. 5=2.5D).")
+    grp.add_argument("--wdsr-blocks", type=int, default=16)
+    grp.add_argument("--wdsr-channels", type=int, default=32)
+    grp.add_argument("--pretrain-weight-dir", type=str, default=None)
+
+
+def add_loss_args(parser: argparse.ArgumentParser) -> None:
+    grp = parser.add_argument_group("Loss Functions")
+    grp.add_argument("--lambda-l1", type=float, default=0.0)
+    grp.add_argument("--lambda-l2", type=float, default=0.0)
+    grp.add_argument("--lambda-sobel", type=float, default=0.5)
+    grp.add_argument("--lambda-ngf", type=float, default=0.0)
+    grp.add_argument("--alpha-ngf", type=float, default=0.015)
+    grp.add_argument("--ngf-variant", type=str, default="standard", choices=["standard", "leclerc"])
+    grp.add_argument("--lambda-mssim", type=float, default=0.0)
+    grp.add_argument("--lambda-ssim", type=float, default=0.0)
+    grp.add_argument("--ssim-window-size", type=int, default=11)
+    grp.add_argument("--lambda-l1-mssim", type=float, default=1.0)
+    grp.add_argument("--l1-mssim-alpha", type=float, default=0.84)
+    grp.add_argument("--lambda-fft", type=float, default=0.5)
+    grp.add_argument("--lambda-ax-cons", type=float, default=0.0, help="Forward-physics cycle consistency ||A(G(y_ax)) - y_ax||_1 on axial batches.")
+    grp.add_argument("--lambda-tp-cons", type=float, default=0.0, help="Dual-domain real sagittal/coronal physics cycle ||A(G(y_tp)) - y_tp||_1.")
+    grp.add_argument("--lambda-tp-s2", type=float, default=0.0, help="Directional 1D-Z S2 sharpness CDF matching between real through-plane and HR axial.")
+    grp.add_argument("--tp-batch-ratio", type=float, default=0.5, help="Fraction of batch_size sampled for real through-plane patches.")
+    grp.add_argument("--lambda-mdf", type=float, default=0.0)
+    grp.add_argument("--lambda-mdf-adv", type=float, default=0.0)
+    grp.add_argument("--mdf-adv-scales", type=int, nargs=2, default=None, help="Scale slice [lo, hi) for critic realism loss, e.g. 0 6.")
+    grp.add_argument("--mdf-weight-path", type=str, default=None)
+    grp.add_argument("--mdf-on", type=str, default="sr", choices=["sr", "both"])
+    grp.add_argument("--mdf-distance", type=str, default="rmse", choices=["rmse", "l1", "l2"])
+    grp.add_argument("--mdf-start-scale", type=int, default=0)
+    grp.add_argument("--mdf-reweight", action="store_true", default=False)
+    grp.add_argument("--mdf-reweight-center", type=float, default=0.5)
+    grp.add_argument("--mdf-reweight-sharpness", type=float, default=1.0)
+    grp.add_argument("--lambda-img", type=float, default=10.0)
+    grp.add_argument("--lambda-lbl", type=float, default=1.0)
+    grp.add_argument("--lambda-ce", type=float, default=1.0)
+    grp.add_argument("--lambda-dice", type=float, default=0.5)
+    grp.add_argument("--lambda-focal", type=float, default=0.0)
+    grp.add_argument("--no-class-weights", action="store_true", default=False)
+
+
+def add_singan_args(parser: argparse.ArgumentParser) -> None:
+    grp = parser.add_argument_group("Multi-Slice SinGAN-MDF")
+    grp.add_argument("--use-mdf", action="store_true", default=False, help="Train task-specific MDF discriminators automatically if no --mdf-weight-path is provided.")
+    grp.add_argument("--mdf-mode", type=str, default="sisr", choices=["sisr", "smore_sr", "singan"], help="sisr=gfxdisp/mdf SISR (z=0, alpha=100), smore_sr=SMORE 1D-PSF task MDF, singan=unconditional.")
+    grp.add_argument("--mdf-train-on-iter1", action="store_true", default=False, help="With --n-iters >= 2, train MDF on thinned Iter-1 axial slices instead of original thick slices.")
+    grp.add_argument("--mdf-support-fpath", type=str, action="append", default=[], help="External HR support NIfTI volume(s) (repeatable).")
+    grp.add_argument("--mdf-exclude-target", action="store_true", default=False, help="Train SinGAN strictly on support volume(s), excluding target slices.")
+    grp.add_argument("--mdf-n-slices", type=int, default=8)
+    grp.add_argument("--mdf-slices", type=int, nargs="+", default=None)
+    grp.add_argument("--mdf-slice-selection", type=str, default="gradient", choices=["gradient", "uniform"])
+    grp.add_argument("--mdf-no-spacing-match", action="store_true", default=False)
+    grp.add_argument("--mdf-scale-factor", type=float, default=0.75)
+    grp.add_argument("--mdf-min-size", type=int, default=25)
+    grp.add_argument("--mdf-max-size", type=int, default=256)
+    grp.add_argument("--mdf-niter", type=int, default=1000)
+    grp.add_argument("--mdf-batch-size", type=int, default=4)
+
+
+def add_train_args(parser: argparse.ArgumentParser) -> None:
+    grp = parser.add_argument_group("Training")
+    grp.add_argument("--n-patches", type=int, default=None)
+    grp.add_argument("--n-subsequent-patches", type=int, default=None)
+    grp.add_argument("--batch-size", type=int, default=32)
+    grp.add_argument("--patch-size", type=int, default=None)
+    grp.add_argument("--n-aug-rots", type=int, default=4)
+    grp.add_argument("--learning-rate", type=float, default=4e-4)
+    grp.add_argument("--weight-decay", type=float, default=0.0)
+    grp.add_argument("--scheduler", type=str, default="onecycle", choices=["onecycle", "cosine", "none"])
+    grp.add_argument("--sr-input-mode", type=str, default="cascade", choices=["cascade", "mixed", "blur", "alias"])
+    grp.add_argument("--no-amp", action="store_true", default=False)
+    grp.add_argument("--patch-sampling", type=str, default="gradient", choices=["gradient", "uniform"])
+    grp.add_argument("--no-augment", action="store_true", default=False)
+    grp.add_argument("--num-workers", type=int, default=4)
+    grp.add_argument("--seed", type=int, default=0)
+    grp.add_argument("--n-iters", type=int, default=2)
+    grp.add_argument("--support-fpath", type=str, action="append", default=[], help="Thin-slice HR support volume(s) for Hybrid SMORE (repeatable).")
+    grp.add_argument("--finetune-patches", type=int, default=0, help="Phase 2 scan-specific fine-tuning patches after support pretraining.")
+    grp.add_argument("--finetune-lr", type=float, default=5e-5)
+    grp.add_argument("--save-intermediate", action="store_true", default=False)
+
+
+def add_infer_args(parser: argparse.ArgumentParser) -> None:
+    grp = parser.add_argument_group("Inference & FBA")
+    grp.add_argument("--n-rots", type=int, default=4)
+    grp.add_argument("--infer-batch-size", type=int, default=4)
+    grp.add_argument("--img-fba-p", type=str, default="0")
+    grp.add_argument("--lbl-fba-p", type=str, default="0")
+    grp.add_argument("--hard-label-propagation", action="store_true", default=False)
+    grp.add_argument("--suffix", type=str, default="_nextrt_smore")
+
+
+def configs_from_args(
+    args: argparse.Namespace,
+) -> Tuple[PhysicsConfig, ModelConfig, LossConfig, SinGANConfig, TrainConfig, InferenceConfig]:
+    physics_cfg = PhysicsConfig(
+        lr_axis=getattr(args, "lr_axis", None),
+        slice_thickness=getattr(args, "slice_thickness", None),
+        slice_spacing=getattr(args, "slice_spacing", None),
+        inplane_acq_res=tuple(args.inplane_acq_res) if getattr(args, "inplane_acq_res", None) else None,
+        psf_mode=getattr(args, "psf_mode", "espreso"),
+        blur_kernel_fpath=getattr(args, "blur_kernel_fpath", None),
+        n_taps_espreso=getattr(args, "n_taps_espreso", 21),
+        espreso_steps=getattr(args, "espreso_steps", 800),
+        interp_order=getattr(args, "interp_order", 3),
+        lbl_interp_order=getattr(args, "lbl_interp_order", 0),
+        init_interp=not getattr(args, "no_init_interp", False),
+        clip_min=getattr(args, "clip_min", None),
+        clip_max=getattr(args, "clip_max", None),
+        clamp_floor=getattr(args, "clamp_floor", None),
+        clamp_ceil=getattr(args, "clamp_ceil", None),
+        dc_iters=getattr(args, "dc_iters", 5),
+    )
+
+    preset = getattr(args, "preset", "fast")
+    if preset == "quality":
+        def_w, def_enc, def_mid, def_dec = 64, (2, 2, 4, 6), 6, (2, 2, 2, 2)
+        def_patches, def_psize = 192000, 64
+    else:
+        def_w, def_enc, def_mid, def_dec = 48, (2, 2, 4), 4, (2, 2, 2)
+        def_patches, def_psize = 96000, 48
+
+    model_cfg = ModelConfig(
+        backbone=getattr(args, "backbone", "nafnet"),
+        pipeline=getattr(args, "pipeline", "aa_sr"),
+        single_grid=getattr(args, "single_grid", "hr"),
+        joint_mode=getattr(args, "joint_mode", "dual_head"),
+        n_resblocks=getattr(args, "n_resblocks", 32),
+        n_filters=getattr(args, "n_filters", 256),
+        kernel_size=getattr(args, "kernel_size", 3),
+        naf_width=getattr(args, "naf_width", None) or def_w,
+        naf_enc_blocks=tuple(getattr(args, "naf_enc_blocks", None) or def_enc),
+        naf_middle_blocks=getattr(args, "naf_middle_blocks", None) or def_mid,
+        naf_dec_blocks=tuple(getattr(args, "naf_dec_blocks", None) or def_dec),
+        in_slices=getattr(args, "in_slices", 1),
+        wdsr_blocks=getattr(args, "wdsr_blocks", 16),
+        wdsr_channels=getattr(args, "wdsr_channels", 32),
+        pretrain_weight_dir=getattr(args, "pretrain_weight_dir", None),
+    )
+
+    lambda_mdf = getattr(args, "lambda_mdf", 0.0)
+    use_mdf = getattr(args, "use_mdf", False)
+    if use_mdf and lambda_mdf <= 0.0:
+        lambda_mdf = 0.1  # sensible default when user sets --use-mdf without explicit weight
+
+    loss_cfg = LossConfig(
+        lambda_l1=getattr(args, "lambda_l1", 0.0),
+        lambda_l2=getattr(args, "lambda_l2", 0.0),
+        lambda_sobel=getattr(args, "lambda_sobel", 0.5),
+        lambda_ngf=getattr(args, "lambda_ngf", 0.0),
+        alpha_ngf=getattr(args, "alpha_ngf", 0.015),
+        ngf_variant=getattr(args, "ngf_variant", "standard"),
+        lambda_mssim=getattr(args, "lambda_mssim", 0.0),
+        lambda_ssim=getattr(args, "lambda_ssim", 0.0),
+        ssim_window_size=getattr(args, "ssim_window_size", 11),
+        lambda_l1_mssim=getattr(args, "lambda_l1_mssim", 1.0),
+        l1_mssim_alpha=getattr(args, "l1_mssim_alpha", 0.84),
+        lambda_fft=getattr(args, "lambda_fft", 0.5),
+        lambda_ax_cons=getattr(args, "lambda_ax_cons", 0.0),
+        lambda_tp_cons=getattr(args, "lambda_tp_cons", 0.0),
+        lambda_tp_s2=getattr(args, "lambda_tp_s2", 0.0),
+        tp_batch_ratio=getattr(args, "tp_batch_ratio", 0.5),
+        lambda_mdf=lambda_mdf,
+        lambda_mdf_adv=getattr(args, "lambda_mdf_adv", 0.0),
+        mdf_adv_scales=tuple(args.mdf_adv_scales) if getattr(args, "mdf_adv_scales", None) else None,
+        mdf_weight_path=getattr(args, "mdf_weight_path", None),
+        mdf_on=getattr(args, "mdf_on", "sr"),
+        mdf_distance=getattr(args, "mdf_distance", "rmse"),
+        mdf_start_scale=getattr(args, "mdf_start_scale", 0),
+        mdf_reweight=getattr(args, "mdf_reweight", False),
+        mdf_reweight_center=getattr(args, "mdf_reweight_center", 0.5),
+        mdf_reweight_sharpness=getattr(args, "mdf_reweight_sharpness", 1.0),
+        lambda_img=getattr(args, "lambda_img", 10.0),
+        lambda_lbl=getattr(args, "lambda_lbl", 1.0),
+        lambda_ce=getattr(args, "lambda_ce", 1.0),
+        lambda_dice=getattr(args, "lambda_dice", 0.5),
+        lambda_focal=getattr(args, "lambda_focal", 0.0),
+        use_class_weights=not getattr(args, "no_class_weights", False),
+    )
+
+    singan_cfg = SinGANConfig(
+        enabled=use_mdf,
+        mode=getattr(args, "mdf_mode", "sisr"),
+        train_on_iter1=getattr(args, "mdf_train_on_iter1", False),
+        support_fpaths=list(getattr(args, "mdf_support_fpath", []) or []),
+        include_target=not getattr(args, "mdf_exclude_target", False),
+        n_slices=getattr(args, "mdf_n_slices", 8),
+        slice_indices=getattr(args, "mdf_slices", None),
+        slice_selection=getattr(args, "mdf_slice_selection", "gradient"),
+        match_target_spacing=not getattr(args, "mdf_no_spacing_match", False),
+        scale_factor=getattr(args, "mdf_scale_factor", 0.75),
+        min_size=getattr(args, "mdf_min_size", 25),
+        max_size=getattr(args, "mdf_max_size", 256),
+        niter=getattr(args, "mdf_niter", 1000),
+        batch_size=getattr(args, "mdf_batch_size", 4),
+        seed=getattr(args, "seed", 0),
+    )
+
+    train_cfg = TrainConfig(
+        n_patches=getattr(args, "n_patches", None) or def_patches,
+        n_subsequent_patches=getattr(args, "n_subsequent_patches", None),
+        batch_size=getattr(args, "batch_size", 32),
+        patch_size=getattr(args, "patch_size", None) or def_psize,
+        n_aug_rots=getattr(args, "n_aug_rots", 4),
+        learning_rate=getattr(args, "learning_rate", 4e-4),
+        weight_decay=getattr(args, "weight_decay", 0.0),
+        scheduler=getattr(args, "scheduler", "onecycle"),
+        sr_input_mode=getattr(args, "sr_input_mode", "cascade"),
+        use_amp=not getattr(args, "no_amp", False),
+        patch_sampling=getattr(args, "patch_sampling", "gradient"),
+        augment=not getattr(args, "no_augment", False),
+        num_workers=getattr(args, "num_workers", 4),
+        seed=getattr(args, "seed", 0),
+        n_iters=getattr(args, "n_iters", 2),
+        support_fpaths=list(getattr(args, "support_fpath", []) or []),
+        finetune_patches=getattr(args, "finetune_patches", 0),
+        finetune_lr=getattr(args, "finetune_lr", 5e-5),
+        save_intermediate=getattr(args, "save_intermediate", False),
+    )
+
+    infer_cfg = InferenceConfig(
+        n_rots=getattr(args, "n_rots", 4),
+        batch_size=getattr(args, "infer_batch_size", 4),
+        use_amp=not getattr(args, "no_amp", False),
+        img_fba_p=getattr(args, "img_fba_p", "0"),
+        lbl_fba_p=getattr(args, "lbl_fba_p", "0"),
+        soft_label_propagation=not getattr(args, "hard_label_propagation", False),
+        suffix=getattr(args, "suffix", "_nextrt_smore"),
+    )
+
+    return physics_cfg, model_cfg, loss_cfg, singan_cfg, train_cfg, infer_cfg

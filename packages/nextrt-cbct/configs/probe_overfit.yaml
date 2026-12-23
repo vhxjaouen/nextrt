@@ -1,0 +1,52 @@
+# "Can it learn at all?" probe: full-size RRDB overfitting a handful of subjects.
+# Not a real experiment -- a fast sanity check that the objective (GAN + NGF +
+# L1-MS-SSIM) drives HU error down before spending days on the full dataset.
+# Requires `nextrt prepare` to have run for configs/smoke.yaml first.
+
+data:
+  root: /home/jet/pCloudDrive/DATASETS/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  anatomies: [AB]
+  max_subjects_per_anatomy: 8
+  n_val_per_anatomy: 2
+  n_test_per_anatomy: 1
+  cache_dir: /tmp/nextrt_cache_smoke
+
+model:
+  name: rrdb2d
+  feature_channels: 64
+  num_rrdb: 9
+  num_dense_layers: 2
+  growth_rate: 32
+  checkpoint_blocks: true
+
+disc:
+  num_d: 2
+  num_filters: 64
+  num_layers: 3
+
+loss:
+  lambda_gan: 1.0
+  # Notebook-exact recipe: NGF at full strength pins the generator to the
+  # anatomy (its term ~50x100 dominates). The earlier lambda_ngf=10 probe
+  # diverged: with NGF too weak the GAN is the only active gradient and the
+  # unbounded RRDB head drifts (~30k HU), collapsing into mode collapse.
+  lambda_ngf: 100.0
+  alpha_ngf: 0.25
+  lambda_l1_msssim: 100.0
+
+train:
+  experiment: probe_overfit
+  out_dir: /tmp/nextrt_runs
+  patch: 256
+  batch_size: 8
+  num_workers: 2
+  epochs: 40
+  # Match the notebook: no autoencoding warmup, GAN/NGF/D from step 1.
+  warmup_epochs: 0
+  lr_schedule: cosine
+  val_every: 5
+  val_subjects_per_anatomy: 2
+  log_every: 20
+  save_every: 40
+  # 0 = validate and save the raw weights, exactly like the notebook.
+  ema_decay: 0

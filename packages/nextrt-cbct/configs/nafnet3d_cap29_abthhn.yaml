@@ -1,0 +1,118 @@
+# NextRT-CBCT — CAPACITY PROBE: 13.27 M -> 29.06 M params, loss held constant
+#
+# WHY THIS AND NOT width=48
+# -------------------------
+# The intended probe was `feature_channels: 32 -> 48` (29.59 M params). That is
+# NOT safely warm-startable here: every NAF block runs `conv1(1x1): C -> 2C`
+# followed by `SimpleGate3D`, which *splits* the 2C channels into two C-halves
+# and multiplies them. Widening C changes the split point, so a corner-copy
+# warm start re-pairs the gate operands and the block stops computing the parent
+# function (verified: only 1 of 880 tensors keeps its shape; 879 mismatch).
+# Fixing it would need gate/index remapping in conv1/conv5, LSKA, MeanStdSE
+# (concat of mean||std) and AnisotropicUp3D (pixel-shuffle) - many places to be
+# silently wrong.
+#
+# This config instead raises capacity in the one place the architecture makes
+# free: `middle_blk_num: 4 -> 12` at the bottleneck (C=512, 8x32x32).
+#   * all 880 parent tensors keep identical shapes -> 100% warm start
+#   * the 8 new blocks have `beta = gamma = 0` (zero-init residual scales), so
+#     at step 0 the model is an EXACT identity-equivalent of the parent:
+#     measured max |diff| = 0.0 (bit-identical) over a (1,1,8,64,64) patch
+#   * 29.06 M params (same size as w48's 29.59 M) at ~+11% step time vs +50%
+#
+# The new blocks bootstrap normally: dL/dbeta = y . dL/dx is non-zero at step 0
+# even though beta = 0, exactly as the 3D model trained from scratch.
+#
+# CONTROLS / ATTRIBUTION
+# ----------------------
+# Warm start = the *control arm's own EMA weights* (`nafnet3d_triplet_abthhn`
+# ep8, 44.29 HU / 33.34 dB / 0.9445). Loss is the parent recipe verbatim, i.e.
+# the triplet arm's loss minus the triplet term (that term measured as a no-op:
+# |arm gap| = 0.05 HU with 43% of the objective rewritten on the other arm).
+# So: same weights, same loss, same schedule; ONLY capacity changes.
+#   control  13.27 M -> 44.29 HU (ep8)
+#   capacity 29.06 M -> ?
+# If this cannot beat 44.29, MAE is not capacity-limited and we stop optimising
+# the model and go after the data / registration / evaluation instead.
+
+data:
+  root: /home/vincent/pCloudDrive/DATASETS/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  src_fname: cbct.nii.gz
+  tgt_fname: ct_pTVreg_v2.nii.gz
+  mask_fname: mask.nii.gz
+  anatomies: [AB, TH, HN]
+  hu_clip: [-1000.0, 3000.0]
+  seed: 29101
+  n_val_per_anatomy: 10
+  n_test_per_anatomy: 10
+  max_subjects_per_anatomy: 0
+  min_body_frac: 0.01
+  flip_prob: 0.0
+  cache_dir: /home/vincent/DATA/nextrt_cache
+
+model:
+  name: nafnet3d
+  in_channels: 1
+  out_channels: 1
+  feature_channels: 32
+  enc_blk_nums: [2, 2, 4, 4]
+  middle_blk_num: 12          # <-- the capacity probe: 4 -> 12 (+15.8 M params)
+  dec_blk_nums: [2, 2, 2, 2]
+  patch_z: 8
+  z_downsample: false
+  checkpoint_blocks: true
+  lska_mode: hybrid_v2
+
+disc:
+  num_d: 1
+  num_filters: 64
+  num_layers: 3
+  gan_mode: bce
+
+loss:
+  # Parent recipe, unchanged. No triplet (measured no-op), no soft window.
+  lambda_gan: 1.0
+  lambda_l1: 0.0
+  lambda_l1_msssim: 100.0
+  lambda_charb: 0.0
+  lambda_ms_ssim: 0.0
+  lambda_soft_l1: 0.0
+  lambda_soft_sobel: 0.0
+  lambda_ngf: 0.0
+  lambda_ngf_target: 0.0
+  lambda_gf: 0.0
+  lambda_sobel: 5000.0
+  lambda_identity: 0.0
+  lambda_perceptual: 50.0
+  perceptual_ae: /home/vincent/DATA/nextrt_runs/ae_ct_ngf.pt
+  lambda_z_grad: 2500.0
+  use_triplet_loss: false
+
+train:
+  experiment: nafnet3d_cap29_abthhn
+  out_dir: /home/vincent/DATA/nextrt_runs
+  patch: 256
+  batch_size: 1
+  grad_accum_steps: 4
+  num_workers: 4
+  epochs: 20
+  lr_g: 0.0001
+  lr_d: 0.0001
+  betas: [0.9, 0.999]
+  warmup_epochs: 0
+  warmup_lambda_l1: 100.0
+  init_from_ae: /home/vincent/DATA/nextrt_runs/nafnet3d_triplet_abthhn/best.pt
+  amp: false
+  amp_dtype: bfloat16
+  channels_last: false
+  compile: false
+  ema_decay: 0.995
+  grad_clip: 1.0
+  lr_schedule: cosine
+  min_lr_ratio: 0.1
+  val_every: 1
+  val_subjects_per_anatomy: 0
+  max_steps_per_epoch: 1250
+  log_every: 50
+  save_every: 5
+  resume: ""

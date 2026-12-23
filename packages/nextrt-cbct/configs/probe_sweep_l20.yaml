@@ -1,0 +1,70 @@
+# CT-domain autoencoder for the perceptual loss, then a L1+GAN+perceptual run.
+# Step 1 (once):  nextrt train-ae -c configs/rrdb2d_perceptual.yaml
+#   -> trains a small AE on real CT slices, saves ae_ct.pt (cfg.loss.perceptual_ae)
+# Step 2:  nextrt train -c configs/rrdb2d_perceptual.yaml
+#   -> L1+GAN + perceptual(lambda) on top, replacing/augmenting MS-SSIM.
+
+data:
+  root: /home/vincent/DATA/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  anatomies: [AB]
+  max_subjects_per_anatomy: 8
+  n_val_per_anatomy: 2
+  n_test_per_anatomy: 1
+  cache_dir: /home/vincent/DATA/nextrt_cache_ab8
+
+model:
+  name: rrdb2d
+  feature_channels: 64
+  num_rrdb: 9
+  num_dense_layers: 2
+  growth_rate: 32
+  checkpoint_blocks: true
+
+disc:
+  num_d: 2
+  num_filters: 64
+  num_layers: 3
+
+ae:
+  base: 32
+  depth: 3
+  epochs: 60
+  lr: 0.0002
+  lr_schedule: cosine
+  min_lr_ratio: 0.01
+  batch_size: 8
+  patch: 128
+  lambda_l1: 1.0
+  lambda_msssim: 1.0
+  val_every: 5
+  val_slices: 8
+  # fp32: bf16 autocast corrupted AE training (recon ~1.0 vs 0.002 fp32)
+  amp: false
+  amp_dtype: bfloat16
+  out_path: /home/vincent/DATA/nextrt_runs/ae_ct.pt
+
+loss:
+  lambda_gan: 1.0
+  lambda_l1: 100.0
+  lambda_ngf: 0.0
+  lambda_l1_msssim: 0.0
+  # Perceptual: balance against L1 (100). Start at 10 to test whether the
+  # CT-domain feature term improves texture without hurting MAE.
+  lambda_perceptual: 20.0
+  perceptual_ae: /home/vincent/DATA/nextrt_runs/ae_ct.pt
+
+train:
+  experiment: probe_sw_l20
+  out_dir: /home/vincent/DATA/nextrt_runs
+  patch: 256
+  batch_size: 8
+  num_workers: 2
+  epochs: 40
+  warmup_epochs: 2
+  warmup_lambda_l1: 100.0
+  lr_schedule: cosine
+  val_every: 5
+  val_subjects_per_anatomy: 2
+  log_every: 20
+  save_every: 40
+  ema_decay: 0

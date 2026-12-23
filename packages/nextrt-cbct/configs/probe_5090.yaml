@@ -1,0 +1,50 @@
+# Probe suite run directly on latim5090 (RTX 5090, sm_120). Same recipe probes
+# as the dev box, but on the target GPU. Reuses the AB-only smoke cache.
+
+data:
+  root: /home/vincent/DATA/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  anatomies: [AB]
+  max_subjects_per_anatomy: 8
+  n_val_per_anatomy: 2
+  n_test_per_anatomy: 1
+  cache_dir: /home/vincent/DATA/nextrt_cache_ab8
+
+model:
+  name: rrdb2d
+  feature_channels: 64
+  num_rrdb: 9
+  num_dense_layers: 2
+  growth_rate: 32
+  checkpoint_blocks: true
+
+disc:
+  num_d: 2
+  num_filters: 64
+  num_layers: 3
+
+loss:
+  lambda_gan: 1.0
+  lambda_l1: 100.0
+  lambda_l1_msssim: 0.0
+  lambda_ngf: 0.0
+
+train:
+  experiment: probe_5090_l1gan
+  out_dir: /home/vincent/DATA/nextrt_runs
+  patch: 256
+  batch_size: 16
+  num_workers: 4
+  epochs: 40
+  warmup_epochs: 2
+  warmup_lambda_l1: 100.0
+  amp: true
+  amp_dtype: bfloat16
+  channels_last: true
+  compile: true
+  compile_mode: reduce-overhead
+  lr_schedule: cosine
+  val_every: 5
+  val_subjects_per_anatomy: 2
+  log_every: 20
+  save_every: 40
+  ema_decay: 0

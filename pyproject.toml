@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nextrt"
+version = "0.1.0"
+description = "NextRT: Unified Deep Learning Suite for Radiotherapy Imaging (CBCT->CT Synthesis, Self-Super-Resolution & LaTIM-SNAP Integration)"
+readme = "README.md"
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.10,<3.14"
+authors = [
+    { name = "Vincent Jaouen / LaTIM" },
+]
+keywords = ["radiotherapy", "cbct", "ct", "mri", "super-resolution", "smore", "image-translation", "latim-snap"]
+dependencies = [
+    "nextrt-core>=0.1.0",
+]
+
+[project.optional-dependencies]
+cbct = ["nextrt-cbct>=0.1.0"]
+smore = ["nextrt-smore>=0.1.0"]
+export = ["onnx>=1.15", "onnxruntime>=1.17"]
+all = [
+    "nextrt-cbct>=0.1.0",
+    "nextrt-smore>=0.1.0",
+]
+dev = ["pytest>=7.0"]
+
+[tool.uv.workspace]
+members = ["packages/*"]
+
+[tool.uv.sources]
+nextrt-core = { workspace = true }
+nextrt-cbct = { workspace = true }
+nextrt-smore = { workspace = true }
+
+[tool.setuptools]
+packages = []
+
+[tool.pytest.ini_options]
+addopts = "--import-mode=importlib"
+testpaths = [
+    "packages/nextrt-core/tests",
+    "packages/nextrt-cbct/tests",
+    "packages/nextrt-smore/tests",
+]

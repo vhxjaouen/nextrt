@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nextrt-core"
+version = "0.1.0"
+description = "NextRT Core: unified CLI router and canonical LaTIM-SNAP model card specification."
+license = { text = "GPL-3.0-or-later" }
+requires-python = ">=3.10,<3.14"
+dependencies = []
+
+[project.scripts]
+nextrt = "nextrt.core.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["nextrt*"]

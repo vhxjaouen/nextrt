@@ -1,0 +1,91 @@
+# NextRT-CBCT — Anisotropic 3D Patch-Based NAFNet-LSKA-SE (AB + TH, 20-vol val)
+#
+# Volumetric 3D counterpart to `configs/nafnet2d_lska_abth.yaml`:
+#   - Trained on `(D, H, W) = (16, 256, 256)` 3D slabs (48 mm Z x 256x256 mm XY)
+#   - Anisotropic 4-scale U-Net:
+#       Scale 0 (16, 256, 256) -> stride (1, 2, 2)
+#       Scale 1 (16, 128, 128) -> stride (1, 2, 2)
+#       Scale 2 (16,  64,  64) -> stride (2, 2, 2)
+#       Scale 3 ( 8,  32,  32) -> stride (2, 2, 2)
+#       Bottleneck (4, 16, 16)
+#   - Factorized 2D axial 23x23 LSKA + 1D through-plane Z-attention + 3D MeanStdSE
+#   - Z-gradient consistency loss (`lambda_z_grad: 20.0`) on top of `lambda_l1_msssim: 100.0`
+#     + `lambda_gan: 1.0` to enforce coronal/sagittal slice continuity.
+#
+# Target on the 20 held-out AB+TH val volumes (10 AB + 10 TH):
+#   VJ016 reference : MAE-HU = 61.36 HU | PSNR = 31.88 dB | SSIM = 0.894
+#   2D NAFNet-LSKA  : MAE-HU = 51.20 HU | PSNR = 32.80 dB | SSIM = 0.922 (ep6)
+
+data:
+  root: /home/vincent/DATA/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  src_fname: cbct.nii.gz
+  tgt_fname: ct_pTVreg_v2.nii.gz
+  mask_fname: mask.nii.gz
+  anatomies: [AB, TH]
+  hu_clip: [-1000.0, 3000.0]
+  seed: 29100
+  n_val_per_anatomy: 10
+  n_test_per_anatomy: 10
+  max_subjects_per_anatomy: 0
+  min_body_frac: 0.01
+  flip_prob: 0.0
+  cache_dir: /home/vincent/DATA/nextrt_cache
+
+model:
+  name: nafnet3d
+  in_channels: 1
+  out_channels: 1
+  feature_channels: 24
+  enc_blk_nums: [1, 2, 3, 3]
+  middle_blk_num: 3
+  dec_blk_nums: [1, 1, 2, 2]
+  patch_z: 16
+  checkpoint_blocks: false
+  lska_mode: hybrid_v2
+
+disc:
+  num_d: 1
+  num_filters: 64
+  num_layers: 3
+  gan_mode: bce
+
+loss:
+  lambda_gan: 1.0
+  lambda_l1: 0.0
+  lambda_l1_msssim: 100.0
+  lambda_ms_ssim: 0.0
+  lambda_ngf: 0.0
+  alpha_ngf: 0.25
+  lambda_gf: 0.0
+  lambda_sobel: 0.0
+  lambda_identity: 0.0
+  lambda_perceptual: 0.0
+  perceptual_ae: ""
+  lambda_z_grad: 20.0
+
+train:
+  experiment: nafnet3d_lska_abth
+  out_dir: /home/vincent/DATA/nextrt_runs
+  patch: 256
+  batch_size: 1
+  num_workers: 4
+  epochs: 120
+  lr_g: 0.0002
+  lr_d: 0.0002
+  betas: [0.9, 0.999]
+  warmup_epochs: 0
+  warmup_lambda_l1: 100.0
+  amp: false
+  amp_dtype: bfloat16
+  channels_last: false
+  compile: false
+  ema_decay: 0.0
+  grad_clip: 1.0
+  lr_schedule: cosine
+  min_lr_ratio: 0.1
+  val_every: 1
+  val_subjects_per_anatomy: 0
+  max_steps_per_epoch: 1250
+  log_every: 50
+  save_every: 5
+  resume: ""

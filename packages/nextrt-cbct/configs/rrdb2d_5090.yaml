@@ -1,0 +1,77 @@
+# 2D RRDB full run — to be used on the RTX 5090 (latim5090).
+# Recipe: identity warmup 2 ep -> L1(100) + GAN(1)  [validated on the dev box,
+# probe_l1gan: MAE-HU 102.8 @ 8 subjects; NGF/MS-SSIM shelved].
+# Data root mirrors the dev layout so nothing else changes.
+
+data:
+  root: /home/vincent/DATA/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  src_fname: cbct.nii.gz
+  tgt_fname: ct_pTVreg_v2.nii.gz
+  mask_fname: mask.nii.gz
+  anatomies: [AB, TH, HN]
+  hu_clip: [-1000.0, 3000.0]
+  seed: 29100
+  n_val_per_anatomy: 10
+  n_test_per_anatomy: 10
+  max_subjects_per_anatomy: 0
+  min_body_frac: 0.01
+  cache_dir: /home/vincent/DATA/nextrt_cache      # local NVMe, NOT the rsync source
+
+model:
+  name: rrdb2d
+  in_channels: 1
+  out_channels: 1
+  feature_channels: 64
+  num_rrdb: 9
+  num_dense_layers: 2
+  growth_rate: 32
+  num_rdb: 3
+  residual_scale: 0.2
+  checkpoint_blocks: true
+
+disc:
+  num_d: 2
+  num_filters: 64
+  num_layers: 3
+  gan_mode: bce
+
+loss:
+  lambda_gan: 1.0
+  lambda_l1: 100.0
+  lambda_ngf: 0.0
+  alpha_ngf: 0.25
+  lambda_gf: 0.0
+  lambda_sobel: 0.0
+  lambda_l1_msssim: 0.0
+  lambda_identity: 0.0
+
+train:
+  experiment: rrdb2d_abthhn
+  out_dir: /home/vincent/DATA/runs
+  patch: 256
+  batch_size: 32                # re-benchmark on the 5090; start 16 if VRAM-bound
+  num_workers: 8                # increase if the 5090 has more cores
+  epochs: 100
+  lr_g: 0.0002
+  lr_d: 0.0002
+  betas: [0.5, 0.999]
+  warmup_epochs: 2
+  warmup_lambda_l1: 100.0
+  amp: true
+  amp_dtype: bfloat16
+  channels_last: true
+  # torch.compile: enable on the 5090 (Blackwell sm_120) — big win with bf16.
+  # measure with `./run_5090.sh --benchmark` first; reduce-overhead is fastest
+  # but recompiles on shape changes (fine for a fixed 256^2 train batch).
+  compile: true
+  compile_mode: reduce-overhead
+  ema_decay: 0
+  grad_clip: 0.0
+  lr_schedule: cosine
+  min_lr_ratio: 0.1
+  val_every: 1
+  val_subjects_per_anatomy: 3
+  max_steps_per_epoch: 0
+  log_every: 50
+  save_every: 5
+  resume: ""

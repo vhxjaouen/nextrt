@@ -1,0 +1,44 @@
+# Tiny end-to-end smoke run: a handful of subjects, few steps, fast validation.
+# Use it to verify the pipeline (prepare -> train -> validate -> export) works
+# on a machine before launching the real run in configs/rrdb2d_abthhn.yaml.
+
+data:
+  root: /home/jet/pCloudDrive/DATASETS/PUBLIC/SynthRAD2025/DATASET/synthRAD2025_Task2_Train/Task2
+  anatomies: [AB]
+  max_subjects_per_anatomy: 8
+  n_val_per_anatomy: 2
+  n_test_per_anatomy: 1
+  cache_dir: /tmp/nextrt_cache_smoke
+
+model:
+  name: rrdb2d
+  feature_channels: 32
+  num_rrdb: 3
+  num_dense_layers: 2
+  growth_rate: 16
+
+disc:
+  num_d: 1
+  num_filters: 32
+  num_layers: 3
+
+loss:
+  lambda_gan: 1.0
+  lambda_ngf: 100.0
+  alpha_ngf: 0.25
+  lambda_l1_msssim: 100.0
+
+train:
+  experiment: smoke
+  out_dir: /tmp/nextrt_runs
+  patch: 128
+  batch_size: 4
+  num_workers: 2
+  epochs: 3
+  warmup_epochs: 1
+  val_every: 1
+  val_subjects_per_anatomy: 1
+  max_steps_per_epoch: 12
+  log_every: 4
+  save_every: 3
+  ema_decay: 0.99
