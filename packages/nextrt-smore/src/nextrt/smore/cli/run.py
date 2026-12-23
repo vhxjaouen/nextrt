@@ -60,8 +60,9 @@ Recommended Production Commands:
        --clamp-floor 0.0 \\
        --gpu-id 0
 
-  (Notes: --output-dtype match [default] keeps .nii.gz size proportional to extra slices
-   via source integer / 16-bit scaled storage; use --clip-min -1000 --clip-max 3000 for CT HU;
+  (Notes: pass --sharper for crisper through-plane restoration [ESPRESO FWHM ceiling 1.90,
+   boosted Sobel/FFT/NGF, magnitude-weighted FBA p=2]; --output-dtype match [default] keeps
+   .nii.gz size proportional to extra slices; use --clip-min -1000 --clip-max 3000 for CT HU;
    pass --dc-iters 0 in `nextrt smore infer` to test raw network generalization without DC.)
 """
 

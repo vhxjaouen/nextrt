@@ -139,6 +139,48 @@ class TestAlignmentAndPhysics(unittest.TestCase):
         self.assertEqual(out_inf.shape, v1.shape)
         self.assertTrue(np.isfinite(out_inf).all())
 
+    def test_sharper_cli_option(self):
+        import argparse
+        from nextrt.smore.cli.common import (
+            add_infer_args,
+            add_loss_args,
+            add_model_args,
+            add_physics_args,
+            add_train_args,
+            configs_from_args,
+        )
+
+        def parse(argv):
+            p = argparse.ArgumentParser()
+            add_physics_args(p)
+            add_model_args(p)
+            add_loss_args(p)
+            add_train_args(p)
+            add_infer_args(p)
+            return configs_from_args(p.parse_args(argv))
+
+        phys0, _, loss0, _, _, inf0 = parse([])
+        self.assertAlmostEqual(phys0.espreso_max_fwhm_ratio, 1.65)
+        self.assertAlmostEqual(loss0.lambda_sobel, 0.5)
+        self.assertAlmostEqual(loss0.lambda_fft, 0.5)
+        self.assertAlmostEqual(loss0.lambda_ngf, 0.0)
+        self.assertEqual(inf0.img_fba_p, "0")
+
+        phys1, _, loss1, _, _, inf1 = parse(["--sharper"])
+        self.assertAlmostEqual(phys1.espreso_max_fwhm_ratio, 1.90)
+        self.assertAlmostEqual(loss1.lambda_sobel, 1.0)
+        self.assertAlmostEqual(loss1.lambda_fft, 1.0)
+        self.assertAlmostEqual(loss1.lambda_ngf, 0.25)
+        self.assertEqual(inf1.img_fba_p, "2")
+
+        # Explicit user flags override --sharper cleanly
+        phys2, _, loss2, _, _, inf2 = parse([
+            "--sharper", "--espreso-max-fwhm-ratio", "1.75", "--lambda-ngf", "0.0", "--img-fba-p", "inf"
+        ])
+        self.assertAlmostEqual(phys2.espreso_max_fwhm_ratio, 1.75)
+        self.assertAlmostEqual(loss2.lambda_ngf, 0.0)
+        self.assertEqual(inf2.img_fba_p, "inf")
+
 
 if __name__ == "__main__":
     unittest.main()

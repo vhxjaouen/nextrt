@@ -28,7 +28,8 @@ def add_physics_args(parser: argparse.ArgumentParser) -> None:
     grp.add_argument("--blur-kernel-fpath", type=str, default=None)
     grp.add_argument("--n-taps-espreso", type=int, default=21)
     grp.add_argument("--espreso-steps", type=int, default=None)
-    grp.add_argument("--espreso-max-fwhm-ratio", type=float, default=1.65, help="Upper bound on ESPRESO PSF FWHM in multiples of slice_separation (prevents Gibbs ringing).")
+    grp.add_argument("--espreso-max-fwhm-ratio", type=float, default=None, help="Upper bound on ESPRESO PSF FWHM in multiples of slice_separation (default 1.65; 1.90 with --sharper).")
+    grp.add_argument("--sharper", action="store_true", default=False, help="Crisper through-plane restoration: raises ESPRESO FWHM ceiling (1.65->1.90), boosts Sobel/FFT/NGF edge weights, and uses magnitude-weighted FBA (p=2).")
     grp.add_argument("--interp-order", type=int, default=3)
     grp.add_argument("--lbl-interp-order", type=int, default=0)
     grp.add_argument("--no-init-interp", action="store_true", default=False)
@@ -85,7 +86,7 @@ def add_loss_args(parser: argparse.ArgumentParser) -> None:
     grp.add_argument("--lambda-l1", type=float, default=None)
     grp.add_argument("--lambda-l2", type=float, default=0.0)
     grp.add_argument("--lambda-sobel", type=float, default=None)
-    grp.add_argument("--lambda-ngf", type=float, default=0.0)
+    grp.add_argument("--lambda-ngf", type=float, default=None)
     grp.add_argument("--alpha-ngf", type=float, default=0.015)
     grp.add_argument("--ngf-variant", type=str, default="standard", choices=["standard", "leclerc"])
     grp.add_argument("--lambda-mssim", type=float, default=0.0)
@@ -161,7 +162,7 @@ def add_infer_args(parser: argparse.ArgumentParser) -> None:
     grp = parser.add_argument_group("Inference & FBA")
     grp.add_argument("--n-rots", type=int, default=None)
     grp.add_argument("--infer-batch-size", type=int, default=4)
-    grp.add_argument("--img-fba-p", type=str, default="0")
+    grp.add_argument("--img-fba-p", type=str, default=None)
     grp.add_argument("--lbl-fba-p", type=str, default="0")
     grp.add_argument("--hard-label-propagation", action="store_true", default=False)
     grp.add_argument("--suffix", type=str, default="_nextrt_smore")
@@ -202,6 +203,10 @@ def configs_from_args(
         def_patches, def_sub_patches, def_psize, def_bs, def_lr = 64000, 48000, 64, 32, 4e-4
         def_iters, def_aug_rots, def_rots, def_espreso = 3, 4, 4, 800
 
+    sharper = bool(getattr(args, "sharper", False))
+    def_max_fwhm = 1.90 if sharper else 1.65
+    def_fba_p = "2" if sharper else "0"
+
     physics_cfg = PhysicsConfig(
         lr_axis=getattr(args, "lr_axis", None),
         slice_thickness=getattr(args, "slice_thickness", None),
@@ -211,7 +216,11 @@ def configs_from_args(
         blur_kernel_fpath=getattr(args, "blur_kernel_fpath", None),
         n_taps_espreso=getattr(args, "n_taps_espreso", 21),
         espreso_steps=getattr(args, "espreso_steps", None) or def_espreso,
-        espreso_max_fwhm_ratio=getattr(args, "espreso_max_fwhm_ratio", 1.65),
+        espreso_max_fwhm_ratio=(
+            getattr(args, "espreso_max_fwhm_ratio", None)
+            if getattr(args, "espreso_max_fwhm_ratio", None) is not None
+            else def_max_fwhm
+        ),
         interp_order=getattr(args, "interp_order", 3),
         lbl_interp_order=getattr(args, "lbl_interp_order", 0),
         init_interp=not getattr(args, "no_init_interp", False),
@@ -248,9 +257,16 @@ def configs_from_args(
         lambda_mdf = 0.1  # sensible default when user sets --use-mdf without explicit weight
 
     if preset in ("eclare", "eclare_nafnet"):
-        def_l1, def_sobel, def_l1_mssim, def_fft = 1.0, 0.5, 0.0, 0.0
+        def_l1 = 1.0
+        def_sobel = 1.0 if sharper else 0.5
+        def_l1_mssim = 0.0
+        def_fft = 0.25 if sharper else 0.0
     else:
-        def_l1, def_sobel, def_l1_mssim, def_fft = 0.0, 0.5, 1.0, 0.5
+        def_l1 = 0.0
+        def_sobel = 1.0 if sharper else 0.5
+        def_l1_mssim = 1.0
+        def_fft = 1.0 if sharper else 0.5
+    def_ngf = 0.25 if sharper else 0.0
 
     def _opt(name: str, default: float) -> float:
         v = getattr(args, name, None)
@@ -260,7 +276,7 @@ def configs_from_args(
         lambda_l1=_opt("lambda_l1", def_l1),
         lambda_l2=getattr(args, "lambda_l2", 0.0),
         lambda_sobel=_opt("lambda_sobel", def_sobel),
-        lambda_ngf=getattr(args, "lambda_ngf", 0.0),
+        lambda_ngf=_opt("lambda_ngf", def_ngf),
         alpha_ngf=getattr(args, "alpha_ngf", 0.015),
         ngf_variant=getattr(args, "ngf_variant", "standard"),
         lambda_mssim=getattr(args, "lambda_mssim", 0.0),
@@ -339,7 +355,7 @@ def configs_from_args(
         n_rots=getattr(args, "n_rots", None) or def_rots,
         batch_size=getattr(args, "infer_batch_size", 4),
         use_amp=not getattr(args, "no_amp", False),
-        img_fba_p=getattr(args, "img_fba_p", "0"),
+        img_fba_p=getattr(args, "img_fba_p", None) or def_fba_p,
         lbl_fba_p=getattr(args, "lbl_fba_p", "0"),
         soft_label_propagation=not getattr(args, "hard_label_propagation", False),
         suffix=getattr(args, "suffix", "_nextrt_smore"),

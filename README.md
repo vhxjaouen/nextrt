@@ -177,7 +177,7 @@ nextrt smore export \
   --copy-weights
 ```
 
-*(Extra options: `--clip-min -1000 --clip-max 3000` for CT HU windowing; `--output-dtype float32` for unscaled 32-bit floats; `--support-fpath hr_ref.nii.gz --in-slices 5` for 2.5D hybrid support-volume SR.)*
+*(Extra options: `--sharper` for crisper through-plane restoration [raises ESPRESO FWHM cap `1.65→1.90`, boosts Sobel/FFT/NGF, magnitude-weighted FBA `p=2`]; `--clip-min -1000 --clip-max 3000` for CT HU windowing; `--output-dtype float32` for unscaled 32-bit floats; `--support-fpath hr_ref.nii.gz --in-slices 5` for 2.5D hybrid support-volume SR.)*
 
 ---
 

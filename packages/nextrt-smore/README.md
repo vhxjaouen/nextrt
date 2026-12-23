@@ -57,8 +57,8 @@ All commands work via `nextrt smore <subcommand>` or direct aliases (`nextrt-smo
 # Default production sweet spot (~5 min, +3.15 dB, compact int16 .nii.gz)
 nextrt smore run --in-fpath scan.nii.gz --out-dir ./out_fast --clamp-floor 0.0
 
-# Turbo mode (~98 s, +2.86 dB)
-nextrt smore run --preset turbo --in-fpath scan.nii.gz --out-dir ./out_turbo --clamp-floor 0.0
+# Turbo mode (~98 s, +2.86 dB) — add --sharper for crisper edges (FWHM cap 1.90, Sobel/FFT/NGF boost, FBA p=2)
+nextrt smore run --preset turbo --sharper --in-fpath scan.nii.gz --out-dir ./out_turbo --clamp-floor 0.0
 
 # Sub-minute ECLARE-NAFNet (~36 s, +1.98 dB) or faithful ECLARE WDSR-B (~50 s, +2.17 dB)
 nextrt smore run --preset eclare_nafnet --in-fpath scan.nii.gz --out-dir ./out_en --clamp-floor 0.0
