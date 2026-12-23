@@ -131,7 +131,7 @@ def train_models(
 
     # Compute exact HR patch size
     if output_grid == "lr":
-        if model_cfg.backbone.lower() == "eclare":
+        if model_cfg.backbone.lower() in ("eclare", "eclare_nafnet"):
             p_lr = int(train_cfg.patch_size)
         else:
             p_lr = calc_dims_to_pad(train_cfg.patch_size, slice_separation) + train_cfg.patch_size

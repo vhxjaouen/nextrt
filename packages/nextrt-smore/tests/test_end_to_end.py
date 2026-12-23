@@ -463,6 +463,38 @@ class TestEndToEndPipelines(unittest.TestCase):
             self.assertEqual(sr.get_data_dtype(), np.dtype(np.int16))
             self.assertTrue(np.isfinite(sr.get_fdata(dtype=np.float32)).all())
 
+            # ECLARE-NAFNet (1-stage LR-grid NAFNet with global bicubic skip)
+            out_en, _ = run_pipeline(
+                in_fpath=in_img,
+                out_dir=tmp / "out_eclare_nafnet",
+                physics_cfg=PhysicsConfig(psf_mode="gaussian", dc_iters=2, output_dtype="match"),
+                model_cfg=ModelConfig(
+                    backbone="eclare_nafnet",
+                    pipeline="single",
+                    single_grid="lr",
+                    naf_width=16,
+                    naf_enc_blocks=(1,),
+                    naf_middle_blocks=2,
+                    naf_dec_blocks=(1,),
+                ),
+                loss_cfg=LossConfig(lambda_l1=1.0, lambda_l1_mssim=0.0, lambda_sobel=0.5, lambda_fft=0.0),
+                train_cfg=TrainConfig(
+                    n_patches=16,
+                    batch_size=8,
+                    patch_size=12,
+                    n_aug_rots=2,
+                    n_iters=1,
+                    num_workers=0,
+                ),
+                infer_cfg=InferenceConfig(n_rots=2, batch_size=8),
+                gpu_id=self.gpu_id,
+                verbose=False,
+            )
+            sr_en = nib.load(str(out_en))
+            self.assertEqual(sr_en.shape, (48, 48, 36))
+            self.assertEqual(sr_en.get_data_dtype(), np.dtype(np.int16))
+            self.assertTrue(np.isfinite(sr_en.get_fdata(dtype=np.float32)).all())
+
 
 if __name__ == "__main__":
     unittest.main()

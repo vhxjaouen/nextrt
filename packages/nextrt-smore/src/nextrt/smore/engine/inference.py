@@ -167,8 +167,8 @@ def predict_volume(
 
     # ---- Step 1: Through-plane initialization & padding ----
     if is_lr_grid:
-        if model_cfg.backbone.lower() == "eclare":
-            # ECLAREWDSR outputs exact ideal_size(D_lr, k) directly without rational padding
+        if model_cfg.backbone.lower() in ("eclare", "eclare_nafnet"):
+            # ECLARE-style models output exact ideal_size(D_lr, k) directly without rational padding
             if infer_cfg.n_rots > 2:
                 sq = max(img_z.shape[0], img_z.shape[1])
                 img_work, sq_pads = target_pad(img_z, (sq, sq, img_z.shape[2]), mode="edge")

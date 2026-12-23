@@ -7,7 +7,7 @@ import torch.nn as nn
 from ..config import ModelConfig
 from .edsr import EDSR, JointEDSR
 from .explicit import ExplicitModel
-from .nafnet import JointNAFNet, NAFNet
+from .nafnet import ECLARENAFNet, JointNAFNet, NAFNet
 from .wdsr import ECLAREWDSR, JointWDSR, WDSR
 
 
@@ -104,4 +104,18 @@ def build_model(
             scale=scale,
         )
 
-    raise ValueError(f"Unknown backbone '{cfg.backbone}'. Choose from: edsr, nafnet, wdsr, eclare.")
+    if backbone == "eclare_nafnet":
+        if is_joint:
+            raise ValueError("eclare_nafnet currently supports image-only SR (use nafnet/edsr for joint labels).")
+        in_ch = max(1, int(cfg.in_slices))
+        return ECLARENAFNet(
+            in_channels=in_ch,
+            out_channels=1,
+            width=cfg.naf_width,
+            enc_blk_nums=cfg.naf_enc_blocks,
+            middle_blk_num=cfg.naf_middle_blocks,
+            dec_blk_nums=cfg.naf_dec_blocks,
+            scale=scale,
+        )
+
+    raise ValueError(f"Unknown backbone '{cfg.backbone}'. Choose from: edsr, nafnet, wdsr, eclare, eclare_nafnet.")

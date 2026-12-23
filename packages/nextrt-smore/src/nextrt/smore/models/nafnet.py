@@ -6,6 +6,7 @@ offering a much wider multi-scale receptive field for thick-slice blur kernels
 and anatomical label consistency, with coordinate-preserving auto pad/unpad.
 """
 
+from math import ceil
 from typing import Optional, Sequence, Tuple
 
 import torch
@@ -13,7 +14,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from ..physics.resample import resize_torch
-from .edsr import Upsample1D
+from .edsr import Upsample1D, pixel_shuffle_1d
 
 
 class LayerNorm2d(nn.Module):
@@ -311,3 +312,68 @@ class JointNAFNet(nn.Module):
         img_out = self.img_ending(img_feat) + img_pad
         lbl_out = self.lbl_ending(lbl_feat)
         return img_out[:, :, :orig_h, :orig_w], lbl_out[:, :, :orig_h, :orig_w]
+
+
+class ECLARENAFNet(nn.Module):
+    """ECLARE-style 1-stage LR-grid SR with a multi-scale NAFNet backend & global bicubic skip.
+
+    Combines ECLARE's fast native-LR processing, `ceil(scale)` 1D pixel-shuffle, exact
+    FOV-aligned fractional resize, and global bicubic skip `s + r` with NAFNet's compact
+    multi-scale encoder-decoder (`SimpleGate` + `SCA`). Works natively for any rational
+    `scale` without rational pad/crop arithmetic and is ~10x lighter than WDSR-256.
+    """
+
+    def __init__(
+        self,
+        in_channels: int = 1,
+        out_channels: int = 1,
+        width: int = 48,
+        enc_blk_nums: Sequence[int] = (2, 2),
+        middle_blk_num: int = 2,
+        dec_blk_nums: Sequence[int] = (2, 2),
+        scale: Optional[float] = None,
+        resize_order: int = 3,
+    ):
+        super().__init__()
+        self.in_channels = int(in_channels)
+        self.out_channels = int(out_channels)
+        self.scale = float(scale) if scale is not None else 1.0
+        self.resize_order = int(resize_order)
+        self.up_factor = max(1, int(ceil(self.scale)))
+        self.center_idx = self.in_channels // 2
+
+        self.intro = nn.Conv2d(self.in_channels, width, kernel_size=3, padding=1, bias=True)
+        self.trunk = _NAFTrunk(width, enc_blk_nums, middle_blk_num, dec_blk_nums)
+        self.tail_conv = nn.Conv2d(width, self.out_channels * self.up_factor, kernel_size=3, padding=1, bias=True)
+
+    def calc_out_patch_size(self, input_patch_size: Sequence[int]) -> Tuple[int, int]:
+        dev = next(self.parameters()).device
+        with torch.no_grad():
+            dummy = torch.zeros(
+                1, self.in_channels, int(input_patch_size[0]), int(input_patch_size[1]), device=dev
+            )
+            out = self(dummy)
+        return int(out.shape[2]), int(out.shape[3])
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        center = x[:, self.center_idx : self.center_idx + 1]
+        if self.scale > 1.0:
+            s = resize_torch(center, (1.0 / self.scale, 1.0), order=self.resize_order)
+        else:
+            s = center
+
+        x_pad, orig_h, orig_w = _pad_to_multiple(x, self.trunk.padder_size)
+        feat = self.trunk(self.intro(x_pad))
+        r = self.tail_conv(feat)
+        if self.up_factor > 1:
+            r = pixel_shuffle_1d(r, self.up_factor)
+        r = r[:, :, : orig_h * self.up_factor, :orig_w]
+
+        if r.shape[2:] != s.shape[2:]:
+            r = resize_torch(
+                r,
+                (float(self.up_factor) / self.scale, 1.0),
+                target_shape=s.shape[2:],
+                order=self.resize_order,
+            )
+        return (r + s).clamp(0.0, 1.0)

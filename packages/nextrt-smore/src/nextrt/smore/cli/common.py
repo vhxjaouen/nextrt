@@ -51,15 +51,16 @@ def add_model_args(parser: argparse.ArgumentParser) -> None:
         "--preset",
         type=str,
         default="fast",
-        choices=["turbo", "fast", "quality", "eclare"],
+        choices=["turbo", "fast", "quality", "eclare", "eclare_nafnet"],
         help=(
-            "turbo (~1 min: 1-stage NAFNet w=32, 48k, 1 iter), "
-            "fast (~5 min default: 2-stage NAFNet w=48, 96k->64k, 2 iters), "
-            "quality (~17 min: 2-stage NAFNet w=64, p=64, 192k->128k), "
-            "eclare (~1 min: faithful sremedios/ECLARE 1-stage LR-grid WDSR-B)."
+            "eclare_nafnet (~36 s: ECLARE 1-stage LR-grid NAFNet), "
+            "eclare (~50 s: faithful sremedios/ECLARE 1-stage LR-grid WDSR-B), "
+            "turbo (~64 s: 1-stage HR NAFNet w=32 + iSMORE x2, 31.14 dB), "
+            "fast (~5 min default: 2-stage NAFNet w=48, 96k->64k, iSMORE x2), "
+            "quality (~17 min: 2-stage NAFNet w=64, p=64, 192k->128k)."
         ),
     )
-    grp.add_argument("--backbone", type=str, default=None, choices=["nafnet", "edsr", "wdsr", "eclare"])
+    grp.add_argument("--backbone", type=str, default=None, choices=["nafnet", "edsr", "wdsr", "eclare", "eclare_nafnet"])
     grp.add_argument("--pipeline", type=str, default=None, choices=["aa_sr", "single"])
     grp.add_argument("--single-grid", type=str, default=None, choices=["hr", "lr"])
     grp.add_argument("--joint-mode", type=str, default="dual_head", choices=["dual_head", "explicit"])
@@ -171,7 +172,13 @@ def configs_from_args(
         def_bb, def_pipe, def_grid = "nafnet", "single", "hr"
         def_w, def_enc, def_mid, def_dec = 32, (2, 2, 2), 2, (2, 2, 2)
         def_wdsr_ch = 32
-        def_patches, def_psize, def_bs, def_lr = 48000, 48, 32, 5e-4
+        def_patches, def_psize, def_bs, def_lr = 48000, 48, 32, 6e-4
+        def_iters, def_aug_rots, def_rots, def_espreso = 2, 2, 2, 400
+    elif preset == "eclare_nafnet":
+        def_bb, def_pipe, def_grid = "eclare_nafnet", "single", "lr"
+        def_w, def_enc, def_mid, def_dec = 48, (2,), 4, (2,)
+        def_wdsr_ch = 256
+        def_patches, def_psize, def_bs, def_lr = 192000, 16, 64, 2e-3
         def_iters, def_aug_rots, def_rots, def_espreso = 1, 2, 2, 400
     elif preset == "eclare":
         def_bb, def_pipe, def_grid = "eclare", "single", "lr"
@@ -235,7 +242,7 @@ def configs_from_args(
     if use_mdf and lambda_mdf <= 0.0:
         lambda_mdf = 0.1  # sensible default when user sets --use-mdf without explicit weight
 
-    if preset == "eclare":
+    if preset in ("eclare", "eclare_nafnet"):
         def_l1, def_sobel, def_l1_mssim, def_fft = 1.0, 0.5, 0.0, 0.0
     else:
         def_l1, def_sobel, def_l1_mssim, def_fft = 0.0, 0.5, 1.0, 0.5
