@@ -27,11 +27,12 @@ def invmap_labels(lbl: np.ndarray, label_map: Dict[int, int]) -> np.ndarray:
     return apply_relabel(lbl, inv_map)
 
 
-def compute_class_weights(lbl_indexed: np.ndarray, n_classes: int) -> np.ndarray:
-    """Compute log inverse-frequency class weights clamped to >= 1.0 (as in label_smore)."""
-    counts = np.bincount(lbl_indexed.ravel().astype(np.int64), minlength=n_classes).astype(
-        np.float64
-    )
+def compute_class_weights(lbl_indexed, n_classes: int) -> np.ndarray:
+    """Compute log inverse-frequency class weights clamped to >= 1.0 (supports 1 or multiple volumes)."""
+    vols = lbl_indexed if isinstance(lbl_indexed, (list, tuple)) else [lbl_indexed]
+    counts = np.zeros(n_classes, dtype=np.float64)
+    for v in vols:
+        counts += np.bincount(v.ravel().astype(np.int64), minlength=n_classes).astype(np.float64)
     max_count = max(float(counts.max()), 1.0)
     weights = np.ones(n_classes, dtype=np.float32)
     for c in range(n_classes):
