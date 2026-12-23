@@ -376,4 +376,4 @@ class ECLARENAFNet(nn.Module):
                 target_shape=s.shape[2:],
                 order=self.resize_order,
             )
-        return (r + s).clamp(0.0, 1.0)
+        return r + s

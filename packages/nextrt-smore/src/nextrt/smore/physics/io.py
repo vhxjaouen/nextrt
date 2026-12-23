@@ -37,14 +37,34 @@ def normalize(
     b: float = 1.0,
     clip_min: Optional[float] = None,
     clip_max: Optional[float] = None,
+    norm_mode: str = "percentile",
 ) -> Tuple[np.ndarray, float, float]:
-    """Reversibly map intensities to `[a, b]` with optional window clipping (e.g. CT HU)."""
+    """Reversibly map intensities to `[a, b]` with optional window clipping or robust percentile scaling.
+
+    - When `clip_min`/`clip_max` are provided (e.g. CT HU `[-1000, 3000]`): hard-clips then scales.
+    - When `norm_mode == "percentile"` (default for MRI): scales `[min, p99_fg] -> [a, b]`
+      **without clipping** hotspots above `b`, so soft-tissue organs consistently occupy
+      `[0.15, 0.85]` across patients (preventing bright vessels/artifacts from crushing organ
+      contrast or blinding MS-SSIM) while keeping `inv_normalize` 100% lossless and reversible.
+    - When `norm_mode == "minmax"`: classic `[min, max] -> [a, b]`.
+    """
     work = x.astype(np.float32, copy=True)
     if clip_min is not None or clip_max is not None:
         lo = float(work.min()) if clip_min is None else float(clip_min)
         hi = float(work.max()) if clip_max is None else float(clip_max)
         work = np.clip(work, lo, hi)
         orig_min, orig_max = lo, hi
+    elif str(norm_mode).lower() == "percentile":
+        orig_min = float(work.min())
+        fg = work[work > orig_min]
+        if fg.size >= 64:
+            # Sample at most 400k voxels for instant O(1) percentile computation
+            sub = fg[:: max(1, fg.size // 400_000)]
+            orig_max = float(np.percentile(sub, 99.0))
+        else:
+            orig_max = float(work.max())
+        if orig_max <= orig_min + 1e-8:
+            orig_max = float(work.max())
     else:
         orig_min = float(work.min())
         orig_max = float(work.max())
@@ -175,6 +195,7 @@ def load_volume(
     normalize_image: bool = True,
     clip_min: Optional[float] = None,
     clip_max: Optional[float] = None,
+    norm_mode: str = "percentile",
     inplane_tol: float = 1e-2,
 ) -> VolumeInfo:
     """Load an anisotropic NIfTI volume and compute exact voxel-space physics."""
@@ -237,7 +258,7 @@ def load_volume(
 
     if normalize_image:
         image, orig_min, orig_max = normalize(
-            image, a=0.0, b=1.0, clip_min=clip_min, clip_max=clip_max
+            image, a=0.0, b=1.0, clip_min=clip_min, clip_max=clip_max, norm_mode=norm_mode
         )
     else:
         orig_min, orig_max = float(image.min()), float(image.max())

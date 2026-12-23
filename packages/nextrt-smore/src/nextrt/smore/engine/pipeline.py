@@ -91,6 +91,7 @@ def run_pipeline(
         normalize_image=True,
         clip_min=physics_cfg.clip_min,
         clip_max=physics_cfg.clip_max,
+        norm_mode=physics_cfg.norm_mode,
     )
     orig_shape = vol_info.image.shape
 
@@ -126,6 +127,7 @@ def run_pipeline(
             device=device,
             n_taps=physics_cfg.n_taps_espreso,
             n_adv_steps=physics_cfg.espreso_steps,
+            max_fwhm_ratio=physics_cfg.espreso_max_fwhm_ratio,
             save_fpath=out_root / f"{stem}_espreso_psf.npy",
             verbose=verbose,
         )
@@ -416,7 +418,12 @@ def run_pipeline(
             if it < train_cfg.n_iters:
                 # Prepare thinner-slice training volume for next iSMORE iteration
                 next_norm, _, _ = normalize(
-                    final_img, a=0.0, b=1.0, clip_min=physics_cfg.clip_min, clip_max=physics_cfg.clip_max
+                    final_img,
+                    a=0.0,
+                    b=1.0,
+                    clip_min=physics_cfg.clip_min,
+                    clip_max=physics_cfg.clip_max,
+                    norm_mode=physics_cfg.norm_mode,
                 )
                 train_vol_z = lr_axis_to_z(next_norm, vol_info.lr_axis)
                 if final_lbl is not None and label_map is not None:
@@ -519,6 +526,7 @@ def _resolve_dc_blur_kernel(
             device=device,
             n_taps=physics_cfg.n_taps_espreso,
             n_adv_steps=physics_cfg.espreso_steps,
+            max_fwhm_ratio=physics_cfg.espreso_max_fwhm_ratio,
             verbose=verbose,
         )
         return k
@@ -579,6 +587,7 @@ def run_inference(
         normalize_image=True,
         clip_min=physics_cfg.clip_min,
         clip_max=physics_cfg.clip_max,
+        norm_mode=physics_cfg.norm_mode,
     )
     orig_shape = vol_info.image.shape
 

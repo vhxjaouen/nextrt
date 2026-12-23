@@ -7,7 +7,7 @@ Supports:
 - Center-aligned `resize_torch` degradation matching test-time resampling exactly
 """
 
-from typing import List, Optional, Tuple
+from typing import List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import torch
@@ -31,7 +31,7 @@ class UnifiedSMOREDataset(Dataset):
 
     def __init__(
         self,
-        vol_z: np.ndarray,
+        vol_z: Union[np.ndarray, Sequence[np.ndarray]],
         slice_separation: float,
         blur_kernel: torch.Tensor,
         hr_patch_hw: Tuple[int, int],
@@ -93,20 +93,28 @@ class UnifiedSMOREDataset(Dataset):
         self.vols: List[np.ndarray] = []
         self.lbls: Optional[List[np.ndarray]] = [] if self.has_label else None
 
-        for ang in angles:
-            v_rot = rotate_vol_2d_numpy(vol_z, ang, order=3, mode="nearest")
-            target_shape = (
-                max(v_rot.shape[0] + self.ext_hw[0], self.ext_hw[0] + 4),
-                max(v_rot.shape[1] + self.ext_hw[1], self.ext_hw[1] + 4),
-                v_rot.shape[2],
-            )
-            v_pad, _ = target_pad(v_rot, target_shape, mode="edge")
-            self.vols.append(v_pad.astype(np.float32, copy=False))
+        vol_list = list(vol_z) if isinstance(vol_z, (list, tuple)) else [vol_z]
+        lbl_list = (
+            (list(lbl_z) if isinstance(lbl_z, (list, tuple)) else [lbl_z])
+            if (self.has_label and lbl_z is not None)
+            else [None] * len(vol_list)
+        )
 
-            if self.has_label and lbl_z is not None and self.lbls is not None:
-                l_rot = rotate_vol_2d_numpy(lbl_z, ang, order=0, mode="nearest")
-                l_pad, _ = target_pad(l_rot, target_shape, mode="edge")
-                self.lbls.append(l_pad.astype(np.int32, copy=False))
+        for v_src, l_src in zip(vol_list, lbl_list):
+            for ang in angles:
+                v_rot = rotate_vol_2d_numpy(v_src, ang, order=3, mode="nearest")
+                target_shape = (
+                    max(v_rot.shape[0] + self.ext_hw[0], self.ext_hw[0] + 4),
+                    max(v_rot.shape[1] + self.ext_hw[1], self.ext_hw[1] + 4),
+                    v_rot.shape[2],
+                )
+                v_pad, _ = target_pad(v_rot, target_shape, mode="edge")
+                self.vols.append(v_pad.astype(np.float32, copy=False))
+
+                if self.has_label and l_src is not None and self.lbls is not None:
+                    l_rot = rotate_vol_2d_numpy(l_src, ang, order=0, mode="nearest")
+                    l_pad, _ = target_pad(l_rot, target_shape, mode="edge")
+                    self.lbls.append(l_pad.astype(np.int32, copy=False))
 
         self.centers = build_patch_centers(
             vols=self.vols,

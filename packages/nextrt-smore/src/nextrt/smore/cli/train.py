@@ -25,9 +25,13 @@ from .common import (
 def main(argv=None) -> None:
     parser = argparse.ArgumentParser(
         prog="nextrt-smore-train",
-        description="Train NextRT-SMORE weights (AA+SR or Single-Stage; Image-only or Joint Image+Label).",
+        description=(
+            "Train reusable NextRT-SMORE weights on 1 or multiple same-protocol scans "
+            "(accepts file(s) or a directory for multi-patient cohort pretraining)."
+        ),
     )
-    parser.add_argument("--in-fpath", type=str, required=True)
+    parser.add_argument("--in-fpath", type=str, nargs="+", required=True, help="Input NIfTI file(s) or directory.")
+    parser.add_argument("--max-scans", type=int, default=0, help="If >0, cap number of scans loaded from a directory.")
     parser.add_argument("--in-lbl", type=str, default=None)
     parser.add_argument("--weight-dir", type=str, required=True)
     parser.add_argument("--gpu-id", type=int, default=0)
@@ -45,32 +49,54 @@ def main(argv=None) -> None:
     weight_dir = Path(args.weight_dir).resolve()
     weight_dir.mkdir(parents=True, exist_ok=True)
 
-    vol_info = load_volume(
-        args.in_fpath,
-        lr_axis=physics_cfg.lr_axis,
-        slice_thickness=physics_cfg.slice_thickness,
-        slice_spacing=physics_cfg.slice_spacing,
-        inplane_acq_res=physics_cfg.inplane_acq_res,
-        normalize_image=True,
-        clip_min=physics_cfg.clip_min,
-        clip_max=physics_cfg.clip_max,
-    )
-    vol_z = lr_axis_to_z(vol_info.image, vol_info.lr_axis)
+    # Collect 1 or multiple NIfTI paths
+    in_paths = []
+    for item in args.in_fpath:
+        p = Path(item).resolve()
+        if p.is_dir():
+            in_paths.extend(sorted(f for f in p.iterdir() if f.is_file() and (f.name.endswith(".nii.gz") or f.name.endswith(".nii"))))
+        else:
+            in_paths.append(p)
+    if args.max_scans and args.max_scans > 0:
+        in_paths = in_paths[: args.max_scans]
+    if not in_paths:
+        raise FileNotFoundError("No input NIfTI files found.")
+
+    vol_infos = [
+        load_volume(
+            p,
+            lr_axis=physics_cfg.lr_axis,
+            slice_thickness=physics_cfg.slice_thickness,
+            slice_spacing=physics_cfg.slice_spacing,
+            inplane_acq_res=physics_cfg.inplane_acq_res,
+            normalize_image=True,
+            clip_min=physics_cfg.clip_min,
+            clip_max=physics_cfg.clip_max,
+            norm_mode=physics_cfg.norm_mode,
+        )
+        for p in in_paths
+    ]
+    vol_info = vol_infos[0]
+    vols_z = [lr_axis_to_z(vi.image, vi.lr_axis) for vi in vol_infos]
+    vol_z_arg = vols_z[0] if len(vols_z) == 1 else vols_z
 
     lbl_z = None
     label_map = None
     if args.in_lbl is not None:
+        if len(in_paths) > 1:
+            raise ValueError("--in-lbl is only supported for single-scan training.")
         raw_lbl = load_label_volume(args.in_lbl, expected_shape=vol_info.image.shape)
         label_map = index_labels(raw_lbl)
         lbl_z = lr_axis_to_z(apply_relabel(raw_lbl, label_map), vol_info.lr_axis)
 
     if physics_cfg.psf_mode.lower() == "espreso":
         blur_kernel, _ = estimate_psf_espreso(
-            vol_z,
+            vols_z[0],
             vol_info.slice_separation,
             device=device,
             n_taps=physics_cfg.n_taps_espreso,
             n_adv_steps=physics_cfg.espreso_steps,
+            max_fwhm_ratio=physics_cfg.espreso_max_fwhm_ratio,
         )
     else:
         blur_kernel = parse_blur_kernel(
@@ -88,7 +114,7 @@ def main(argv=None) -> None:
             )
         elif singan_cfg.enabled:
             planes = collect_training_planes(
-                vol_z,
+                vols_z[0],
                 vol_info.inplane_res,
                 singan_cfg,
                 clip_min=physics_cfg.clip_min,
@@ -101,8 +127,11 @@ def main(argv=None) -> None:
                 discs, device=device, distance=loss_cfg.mdf_distance, input_range="0_1"
             )
 
+    if not args.quiet:
+        print(f"[NextRT-SMORE Train] Training on {len(in_paths)} scan(s), sep={vol_info.slice_separation:.3f} -> {weight_dir}")
+
     train_models(
-        vol_z=vol_z,
+        vol_z=vol_z_arg,
         slice_separation=vol_info.slice_separation,
         blur_kernel=blur_kernel,
         physics_cfg=physics_cfg,

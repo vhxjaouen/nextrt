@@ -12,6 +12,7 @@ import torch.nn.functional as F
 from torch.utils.data import DataLoader, Dataset
 from tqdm.auto import tqdm
 
+from .blur import estimate_kernel_fwhm_voxels
 from .resample import resize_torch, target_pad
 
 
@@ -158,6 +159,29 @@ class _EspresoPatchDataset(Dataset):
         return patch.unsqueeze(0)
 
 
+def _clamp_kernel_fwhm(kernel: torch.Tensor, max_fwhm_vox: float) -> torch.Tensor:
+    """Smoothly tighten an over-wide PSF via `k -> k^gamma / sum(k^gamma)` if FWHM > max_fwhm_vox.
+
+    Preserves symmetry, unimodality, and non-negativity while preventing runaway ESPRESO
+    widths on noisy/motion-prone scans from triggering Gibbs deconvolution ringing.
+    """
+    cur = estimate_kernel_fwhm_voxels(kernel)
+    if cur <= max_fwhm_vox:
+        return kernel
+    k_base = kernel.clamp(min=1e-12)
+    lo, hi = 1.0, 12.0
+    for _ in range(24):
+        mid = 0.5 * (lo + hi)
+        cand = k_base.pow(mid)
+        cand = cand / cand.sum().clamp(min=1e-12)
+        if estimate_kernel_fwhm_voxels(cand) > max_fwhm_vox:
+            lo = mid
+        else:
+            hi = mid
+    out = k_base.pow(hi)
+    return out / out.sum().clamp(min=1e-12)
+
+
 def estimate_psf_espreso(
     vol_z: np.ndarray,
     slice_separation: float,
@@ -166,6 +190,7 @@ def estimate_psf_espreso(
     n_adv_steps: int = 1000,
     batch_size: int = 128,
     lr: float = 1e-4,
+    max_fwhm_ratio: float = 1.65,
     save_fpath: Optional[Path] = None,
     verbose: bool = True,
 ) -> Tuple[torch.Tensor, float]:
@@ -245,6 +270,16 @@ def estimate_psf_espreso(
 
     kernel = g().detach().cpu()
     kernel = kernel / kernel.sum()
+    if max_fwhm_ratio is not None and max_fwhm_ratio > 0:
+        max_fwhm_vox = max(1.5, float(max_fwhm_ratio) * float(slice_separation))
+        raw_fwhm = estimate_kernel_fwhm_voxels(kernel)
+        if raw_fwhm > max_fwhm_vox:
+            kernel = _clamp_kernel_fwhm(kernel, max_fwhm_vox)
+            if verbose:
+                print(
+                    f"[ESPRESO] Clamped over-wide PSF FWHM {raw_fwhm:.2f} -> "
+                    f"{estimate_kernel_fwhm_voxels(kernel):.2f} vox (max={max_fwhm_vox:.2f} vox)"
+                )
     if save_fpath is not None:
         save_fpath = Path(save_fpath)
         save_fpath.parent.mkdir(parents=True, exist_ok=True)

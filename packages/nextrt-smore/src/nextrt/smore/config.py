@@ -19,6 +19,7 @@ class PhysicsConfig:
     blur_kernel_fpath: Optional[str] = None
     n_taps_espreso: int = 21
     espreso_steps: int = 800
+    espreso_max_fwhm_ratio: float = 1.65
 
     # Interpolation order for through-plane / in-plane image resampling
     interp_order: int = 3
@@ -27,7 +28,10 @@ class PhysicsConfig:
     # Whether input is already interpolated through-plane
     init_interp: bool = True
 
-    # Reversible intensity normalization [clip_min, clip_max] -> [0, 1]
+    # Reversible intensity normalization:
+    # "percentile" = unclipped [min, p99_fg] -> [0, 1] (keeps MRI organs in [0.15, 0.85] across patients)
+    # "minmax"     = classic [min, max] -> [0, 1]
+    norm_mode: str = "percentile"
     clip_min: Optional[float] = None
     clip_max: Optional[float] = None
     clamp_floor: Optional[float] = None

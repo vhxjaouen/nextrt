@@ -28,9 +28,11 @@ def add_physics_args(parser: argparse.ArgumentParser) -> None:
     grp.add_argument("--blur-kernel-fpath", type=str, default=None)
     grp.add_argument("--n-taps-espreso", type=int, default=21)
     grp.add_argument("--espreso-steps", type=int, default=None)
+    grp.add_argument("--espreso-max-fwhm-ratio", type=float, default=1.65, help="Upper bound on ESPRESO PSF FWHM in multiples of slice_separation (prevents Gibbs ringing).")
     grp.add_argument("--interp-order", type=int, default=3)
     grp.add_argument("--lbl-interp-order", type=int, default=0)
     grp.add_argument("--no-init-interp", action="store_true", default=False)
+    grp.add_argument("--norm-mode", type=str, default="percentile", choices=["percentile", "minmax"], help="percentile=unclipped [min,p99_fg]->[0,1] (keeps MRI organs well-scaled); minmax=[min,max]->[0,1].")
     grp.add_argument("--clip-min", type=float, default=None, help="e.g. -1000 for CT HU")
     grp.add_argument("--clip-max", type=float, default=None, help="e.g. 3000 for CT HU")
     grp.add_argument("--clamp-floor", type=float, default=None)
@@ -174,19 +176,19 @@ def configs_from_args(
         def_w, def_enc, def_mid, def_dec = 32, (2, 2, 2), 2, (2, 2, 2)
         def_wdsr_ch = 32
         def_patches, def_sub_patches, def_psize, def_bs, def_lr = 48000, 32000, 48, 32, 6e-4
-        def_iters, def_aug_rots, def_rots, def_espreso = 3, 4, 4, 400
+        def_iters, def_aug_rots, def_rots, def_espreso = 3, 4, 4, 800
     elif preset == "eclare_nafnet":
         def_bb, def_pipe, def_grid = "eclare_nafnet", "single", "lr"
         def_w, def_enc, def_mid, def_dec = 48, (2,), 4, (2,)
         def_wdsr_ch = 256
         def_patches, def_sub_patches, def_psize, def_bs, def_lr = 192000, None, 16, 64, 2e-3
-        def_iters, def_aug_rots, def_rots, def_espreso = 1, 2, 2, 400
+        def_iters, def_aug_rots, def_rots, def_espreso = 1, 2, 2, 800
     elif preset == "eclare":
         def_bb, def_pipe, def_grid = "eclare", "single", "lr"
         def_w, def_enc, def_mid, def_dec = 48, (2, 2, 4), 4, (2, 2, 2)
         def_wdsr_ch = 256
         def_patches, def_sub_patches, def_psize, def_bs, def_lr = 256000, None, 12, 128, 3e-4
-        def_iters, def_aug_rots, def_rots, def_espreso = 1, 2, 2, 400
+        def_iters, def_aug_rots, def_rots, def_espreso = 1, 2, 2, 800
     elif preset == "quality":
         def_bb, def_pipe, def_grid = "nafnet", "single", "hr"
         def_w, def_enc, def_mid, def_dec = 64, (2, 2, 4, 6), 6, (2, 2, 2, 2)
@@ -209,9 +211,11 @@ def configs_from_args(
         blur_kernel_fpath=getattr(args, "blur_kernel_fpath", None),
         n_taps_espreso=getattr(args, "n_taps_espreso", 21),
         espreso_steps=getattr(args, "espreso_steps", None) or def_espreso,
+        espreso_max_fwhm_ratio=getattr(args, "espreso_max_fwhm_ratio", 1.65),
         interp_order=getattr(args, "interp_order", 3),
         lbl_interp_order=getattr(args, "lbl_interp_order", 0),
         init_interp=not getattr(args, "no_init_interp", False),
+        norm_mode=getattr(args, "norm_mode", "percentile"),
         clip_min=getattr(args, "clip_min", None),
         clip_max=getattr(args, "clip_max", None),
         clamp_floor=getattr(args, "clamp_floor", None),
