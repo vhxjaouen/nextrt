@@ -423,6 +423,46 @@ class TestEndToEndPipelines(unittest.TestCase):
             self.assertEqual(card["framework"], "nextrt_smore")
             self.assertTrue(card["spatial"]["changes_geometry"])
 
+    def test_eclare_and_compact_output_dtype(self):
+        # Fractional float32 input -> output_dtype="match" should store scaled int16 (~2x smaller .nii.gz)
+        img, _, affine = _make_synthetic_anisotropic_scan(shape=(48, 48, 12), zooms=(0.5, 0.5, 1.5))
+        img_frac = (img + 0.12345).astype(np.float32)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            in_img = tmp / "frac_scan.nii.gz"
+            nib.save(nib.Nifti1Image(img_frac, affine), str(in_img))
+
+            out_eclare, _ = run_pipeline(
+                in_fpath=in_img,
+                out_dir=tmp / "out_eclare",
+                physics_cfg=PhysicsConfig(psf_mode="gaussian", dc_iters=2, output_dtype="match"),
+                model_cfg=ModelConfig(
+                    backbone="eclare",
+                    pipeline="single",
+                    single_grid="lr",
+                    wdsr_blocks=4,
+                    wdsr_channels=32,
+                ),
+                loss_cfg=LossConfig(lambda_l1=1.0, lambda_l1_mssim=0.0, lambda_sobel=0.5, lambda_fft=0.0),
+                train_cfg=TrainConfig(
+                    n_patches=32,
+                    batch_size=16,
+                    patch_size=10,
+                    n_aug_rots=2,
+                    n_iters=1,
+                    num_workers=0,
+                ),
+                infer_cfg=InferenceConfig(n_rots=2, batch_size=8),
+                gpu_id=self.gpu_id,
+                verbose=False,
+            )
+            sr = nib.load(str(out_eclare))
+            self.assertEqual(sr.shape, (48, 48, 36))
+            # Stored compactly as int16 (scaled) instead of bloated float32
+            self.assertEqual(sr.get_data_dtype(), np.dtype(np.int16))
+            self.assertTrue(np.isfinite(sr.get_fdata(dtype=np.float32)).all())
+
 
 if __name__ == "__main__":
     unittest.main()

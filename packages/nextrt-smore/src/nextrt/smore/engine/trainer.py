@@ -131,7 +131,10 @@ def train_models(
 
     # Compute exact HR patch size
     if output_grid == "lr":
-        p_lr = calc_dims_to_pad(train_cfg.patch_size, slice_separation) + train_cfg.patch_size
+        if model_cfg.backbone.lower() == "eclare":
+            p_lr = int(train_cfg.patch_size)
+        else:
+            p_lr = calc_dims_to_pad(train_cfg.patch_size, slice_separation) + train_cfg.patch_size
         probe_model = build_model(model_cfg, n_lbl_classes=n_lbl_classes, scale=model_scale).to(device)
         hr_patch_hw = probe_model.calc_out_patch_size((p_lr, p_lr))
         del probe_model

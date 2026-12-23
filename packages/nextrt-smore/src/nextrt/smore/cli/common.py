@@ -27,7 +27,7 @@ def add_physics_args(parser: argparse.ArgumentParser) -> None:
     )
     grp.add_argument("--blur-kernel-fpath", type=str, default=None)
     grp.add_argument("--n-taps-espreso", type=int, default=21)
-    grp.add_argument("--espreso-steps", type=int, default=800)
+    grp.add_argument("--espreso-steps", type=int, default=None)
     grp.add_argument("--interp-order", type=int, default=3)
     grp.add_argument("--lbl-interp-order", type=int, default=0)
     grp.add_argument("--no-init-interp", action="store_true", default=False)
@@ -35,15 +35,33 @@ def add_physics_args(parser: argparse.ArgumentParser) -> None:
     grp.add_argument("--clip-max", type=float, default=None, help="e.g. 3000 for CT HU")
     grp.add_argument("--clamp-floor", type=float, default=None)
     grp.add_argument("--clamp-ceil", type=float, default=None)
+    grp.add_argument(
+        "--output-dtype",
+        type=str,
+        default="match",
+        choices=["match", "int16", "uint16", "int32", "float16", "float32"],
+        help="Output NIfTI dtype: 'match' preserves source integer/float precision for compact .nii.gz files.",
+    )
     grp.add_argument("--dc-iters", type=int, default=5, help="Iterative back-projection DC steps enforcing A(x)=y.")
 
 
 def add_model_args(parser: argparse.ArgumentParser) -> None:
     grp = parser.add_argument_group("Model & Pipeline")
-    grp.add_argument("--preset", type=str, default="fast", choices=["fast", "quality"], help="fast (~5 min default: NAFNet w=48, p=48, 96k->64k) or quality (~17 min: NAFNet w=64, p=64, 192k->128k).")
-    grp.add_argument("--backbone", type=str, default="nafnet", choices=["nafnet", "edsr", "wdsr"])
-    grp.add_argument("--pipeline", type=str, default="aa_sr", choices=["aa_sr", "single"])
-    grp.add_argument("--single-grid", type=str, default="hr", choices=["hr", "lr"])
+    grp.add_argument(
+        "--preset",
+        type=str,
+        default="fast",
+        choices=["turbo", "fast", "quality", "eclare"],
+        help=(
+            "turbo (~1 min: 1-stage NAFNet w=32, 48k, 1 iter), "
+            "fast (~5 min default: 2-stage NAFNet w=48, 96k->64k, 2 iters), "
+            "quality (~17 min: 2-stage NAFNet w=64, p=64, 192k->128k), "
+            "eclare (~1 min: faithful sremedios/ECLARE 1-stage LR-grid WDSR-B)."
+        ),
+    )
+    grp.add_argument("--backbone", type=str, default=None, choices=["nafnet", "edsr", "wdsr", "eclare"])
+    grp.add_argument("--pipeline", type=str, default=None, choices=["aa_sr", "single"])
+    grp.add_argument("--single-grid", type=str, default=None, choices=["hr", "lr"])
     grp.add_argument("--joint-mode", type=str, default="dual_head", choices=["dual_head", "explicit"])
     grp.add_argument("--n-resblocks", type=int, default=32)
     grp.add_argument("--n-filters", type=int, default=256)
@@ -54,24 +72,24 @@ def add_model_args(parser: argparse.ArgumentParser) -> None:
     grp.add_argument("--naf-dec-blocks", type=int, nargs="+", default=None)
     grp.add_argument("--in-slices", type=int, default=1, help="2.5D slab depth (1=2D, odd>1 e.g. 5=2.5D).")
     grp.add_argument("--wdsr-blocks", type=int, default=16)
-    grp.add_argument("--wdsr-channels", type=int, default=32)
+    grp.add_argument("--wdsr-channels", type=int, default=None)
     grp.add_argument("--pretrain-weight-dir", type=str, default=None)
 
 
 def add_loss_args(parser: argparse.ArgumentParser) -> None:
     grp = parser.add_argument_group("Loss Functions")
-    grp.add_argument("--lambda-l1", type=float, default=0.0)
+    grp.add_argument("--lambda-l1", type=float, default=None)
     grp.add_argument("--lambda-l2", type=float, default=0.0)
-    grp.add_argument("--lambda-sobel", type=float, default=0.5)
+    grp.add_argument("--lambda-sobel", type=float, default=None)
     grp.add_argument("--lambda-ngf", type=float, default=0.0)
     grp.add_argument("--alpha-ngf", type=float, default=0.015)
     grp.add_argument("--ngf-variant", type=str, default="standard", choices=["standard", "leclerc"])
     grp.add_argument("--lambda-mssim", type=float, default=0.0)
     grp.add_argument("--lambda-ssim", type=float, default=0.0)
     grp.add_argument("--ssim-window-size", type=int, default=11)
-    grp.add_argument("--lambda-l1-mssim", type=float, default=1.0)
+    grp.add_argument("--lambda-l1-mssim", type=float, default=None)
     grp.add_argument("--l1-mssim-alpha", type=float, default=0.84)
-    grp.add_argument("--lambda-fft", type=float, default=0.5)
+    grp.add_argument("--lambda-fft", type=float, default=None)
     grp.add_argument("--lambda-ax-cons", type=float, default=0.0, help="Forward-physics cycle consistency ||A(G(y_ax)) - y_ax||_1 on axial batches.")
     grp.add_argument("--lambda-tp-cons", type=float, default=0.0, help="Dual-domain real sagittal/coronal physics cycle ||A(G(y_tp)) - y_tp||_1.")
     grp.add_argument("--lambda-tp-s2", type=float, default=0.0, help="Directional 1D-Z S2 sharpness CDF matching between real through-plane and HR axial.")
@@ -116,10 +134,10 @@ def add_train_args(parser: argparse.ArgumentParser) -> None:
     grp = parser.add_argument_group("Training")
     grp.add_argument("--n-patches", type=int, default=None)
     grp.add_argument("--n-subsequent-patches", type=int, default=None)
-    grp.add_argument("--batch-size", type=int, default=32)
+    grp.add_argument("--batch-size", type=int, default=None)
     grp.add_argument("--patch-size", type=int, default=None)
-    grp.add_argument("--n-aug-rots", type=int, default=4)
-    grp.add_argument("--learning-rate", type=float, default=4e-4)
+    grp.add_argument("--n-aug-rots", type=int, default=None)
+    grp.add_argument("--learning-rate", type=float, default=None)
     grp.add_argument("--weight-decay", type=float, default=0.0)
     grp.add_argument("--scheduler", type=str, default="onecycle", choices=["onecycle", "cosine", "none"])
     grp.add_argument("--sr-input-mode", type=str, default="cascade", choices=["cascade", "mixed", "blur", "alias"])
@@ -128,7 +146,7 @@ def add_train_args(parser: argparse.ArgumentParser) -> None:
     grp.add_argument("--no-augment", action="store_true", default=False)
     grp.add_argument("--num-workers", type=int, default=4)
     grp.add_argument("--seed", type=int, default=0)
-    grp.add_argument("--n-iters", type=int, default=2)
+    grp.add_argument("--n-iters", type=int, default=None)
     grp.add_argument("--support-fpath", type=str, action="append", default=[], help="Thin-slice HR support volume(s) for Hybrid SMORE (repeatable).")
     grp.add_argument("--finetune-patches", type=int, default=0, help="Phase 2 scan-specific fine-tuning patches after support pretraining.")
     grp.add_argument("--finetune-lr", type=float, default=5e-5)
@@ -137,7 +155,7 @@ def add_train_args(parser: argparse.ArgumentParser) -> None:
 
 def add_infer_args(parser: argparse.ArgumentParser) -> None:
     grp = parser.add_argument_group("Inference & FBA")
-    grp.add_argument("--n-rots", type=int, default=4)
+    grp.add_argument("--n-rots", type=int, default=None)
     grp.add_argument("--infer-batch-size", type=int, default=4)
     grp.add_argument("--img-fba-p", type=str, default="0")
     grp.add_argument("--lbl-fba-p", type=str, default="0")
@@ -148,6 +166,32 @@ def add_infer_args(parser: argparse.ArgumentParser) -> None:
 def configs_from_args(
     args: argparse.Namespace,
 ) -> Tuple[PhysicsConfig, ModelConfig, LossConfig, SinGANConfig, TrainConfig, InferenceConfig]:
+    preset = getattr(args, "preset", "fast") or "fast"
+    if preset == "turbo":
+        def_bb, def_pipe, def_grid = "nafnet", "single", "hr"
+        def_w, def_enc, def_mid, def_dec = 32, (2, 2, 2), 2, (2, 2, 2)
+        def_wdsr_ch = 32
+        def_patches, def_psize, def_bs, def_lr = 48000, 48, 32, 5e-4
+        def_iters, def_aug_rots, def_rots, def_espreso = 1, 2, 2, 400
+    elif preset == "eclare":
+        def_bb, def_pipe, def_grid = "eclare", "single", "lr"
+        def_w, def_enc, def_mid, def_dec = 48, (2, 2, 4), 4, (2, 2, 2)
+        def_wdsr_ch = 256
+        def_patches, def_psize, def_bs, def_lr = 256000, 12, 128, 3e-4
+        def_iters, def_aug_rots, def_rots, def_espreso = 1, 2, 2, 400
+    elif preset == "quality":
+        def_bb, def_pipe, def_grid = "nafnet", "aa_sr", "hr"
+        def_w, def_enc, def_mid, def_dec = 64, (2, 2, 4, 6), 6, (2, 2, 2, 2)
+        def_wdsr_ch = 32
+        def_patches, def_psize, def_bs, def_lr = 192000, 64, 32, 4e-4
+        def_iters, def_aug_rots, def_rots, def_espreso = 2, 4, 4, 800
+    else:  # "fast" default
+        def_bb, def_pipe, def_grid = "nafnet", "aa_sr", "hr"
+        def_w, def_enc, def_mid, def_dec = 48, (2, 2, 4), 4, (2, 2, 2)
+        def_wdsr_ch = 32
+        def_patches, def_psize, def_bs, def_lr = 96000, 48, 32, 4e-4
+        def_iters, def_aug_rots, def_rots, def_espreso = 2, 4, 4, 800
+
     physics_cfg = PhysicsConfig(
         lr_axis=getattr(args, "lr_axis", None),
         slice_thickness=getattr(args, "slice_thickness", None),
@@ -156,7 +200,7 @@ def configs_from_args(
         psf_mode=getattr(args, "psf_mode", "espreso"),
         blur_kernel_fpath=getattr(args, "blur_kernel_fpath", None),
         n_taps_espreso=getattr(args, "n_taps_espreso", 21),
-        espreso_steps=getattr(args, "espreso_steps", 800),
+        espreso_steps=getattr(args, "espreso_steps", None) or def_espreso,
         interp_order=getattr(args, "interp_order", 3),
         lbl_interp_order=getattr(args, "lbl_interp_order", 0),
         init_interp=not getattr(args, "no_init_interp", False),
@@ -164,21 +208,14 @@ def configs_from_args(
         clip_max=getattr(args, "clip_max", None),
         clamp_floor=getattr(args, "clamp_floor", None),
         clamp_ceil=getattr(args, "clamp_ceil", None),
+        output_dtype=getattr(args, "output_dtype", "match"),
         dc_iters=getattr(args, "dc_iters", 5),
     )
 
-    preset = getattr(args, "preset", "fast")
-    if preset == "quality":
-        def_w, def_enc, def_mid, def_dec = 64, (2, 2, 4, 6), 6, (2, 2, 2, 2)
-        def_patches, def_psize = 192000, 64
-    else:
-        def_w, def_enc, def_mid, def_dec = 48, (2, 2, 4), 4, (2, 2, 2)
-        def_patches, def_psize = 96000, 48
-
     model_cfg = ModelConfig(
-        backbone=getattr(args, "backbone", "nafnet"),
-        pipeline=getattr(args, "pipeline", "aa_sr"),
-        single_grid=getattr(args, "single_grid", "hr"),
+        backbone=getattr(args, "backbone", None) or def_bb,
+        pipeline=getattr(args, "pipeline", None) or def_pipe,
+        single_grid=getattr(args, "single_grid", None) or def_grid,
         joint_mode=getattr(args, "joint_mode", "dual_head"),
         n_resblocks=getattr(args, "n_resblocks", 32),
         n_filters=getattr(args, "n_filters", 256),
@@ -189,7 +226,7 @@ def configs_from_args(
         naf_dec_blocks=tuple(getattr(args, "naf_dec_blocks", None) or def_dec),
         in_slices=getattr(args, "in_slices", 1),
         wdsr_blocks=getattr(args, "wdsr_blocks", 16),
-        wdsr_channels=getattr(args, "wdsr_channels", 32),
+        wdsr_channels=getattr(args, "wdsr_channels", None) or def_wdsr_ch,
         pretrain_weight_dir=getattr(args, "pretrain_weight_dir", None),
     )
 
@@ -198,19 +235,28 @@ def configs_from_args(
     if use_mdf and lambda_mdf <= 0.0:
         lambda_mdf = 0.1  # sensible default when user sets --use-mdf without explicit weight
 
+    if preset == "eclare":
+        def_l1, def_sobel, def_l1_mssim, def_fft = 1.0, 0.5, 0.0, 0.0
+    else:
+        def_l1, def_sobel, def_l1_mssim, def_fft = 0.0, 0.5, 1.0, 0.5
+
+    def _opt(name: str, default: float) -> float:
+        v = getattr(args, name, None)
+        return default if v is None else float(v)
+
     loss_cfg = LossConfig(
-        lambda_l1=getattr(args, "lambda_l1", 0.0),
+        lambda_l1=_opt("lambda_l1", def_l1),
         lambda_l2=getattr(args, "lambda_l2", 0.0),
-        lambda_sobel=getattr(args, "lambda_sobel", 0.5),
+        lambda_sobel=_opt("lambda_sobel", def_sobel),
         lambda_ngf=getattr(args, "lambda_ngf", 0.0),
         alpha_ngf=getattr(args, "alpha_ngf", 0.015),
         ngf_variant=getattr(args, "ngf_variant", "standard"),
         lambda_mssim=getattr(args, "lambda_mssim", 0.0),
         lambda_ssim=getattr(args, "lambda_ssim", 0.0),
         ssim_window_size=getattr(args, "ssim_window_size", 11),
-        lambda_l1_mssim=getattr(args, "lambda_l1_mssim", 1.0),
+        lambda_l1_mssim=_opt("lambda_l1_mssim", def_l1_mssim),
         l1_mssim_alpha=getattr(args, "l1_mssim_alpha", 0.84),
-        lambda_fft=getattr(args, "lambda_fft", 0.5),
+        lambda_fft=_opt("lambda_fft", def_fft),
         lambda_ax_cons=getattr(args, "lambda_ax_cons", 0.0),
         lambda_tp_cons=getattr(args, "lambda_tp_cons", 0.0),
         lambda_tp_s2=getattr(args, "lambda_tp_s2", 0.0),
@@ -254,10 +300,10 @@ def configs_from_args(
     train_cfg = TrainConfig(
         n_patches=getattr(args, "n_patches", None) or def_patches,
         n_subsequent_patches=getattr(args, "n_subsequent_patches", None),
-        batch_size=getattr(args, "batch_size", 32),
+        batch_size=getattr(args, "batch_size", None) or def_bs,
         patch_size=getattr(args, "patch_size", None) or def_psize,
-        n_aug_rots=getattr(args, "n_aug_rots", 4),
-        learning_rate=getattr(args, "learning_rate", 4e-4),
+        n_aug_rots=getattr(args, "n_aug_rots", None) or def_aug_rots,
+        learning_rate=getattr(args, "learning_rate", None) or def_lr,
         weight_decay=getattr(args, "weight_decay", 0.0),
         scheduler=getattr(args, "scheduler", "onecycle"),
         sr_input_mode=getattr(args, "sr_input_mode", "cascade"),
@@ -266,7 +312,7 @@ def configs_from_args(
         augment=not getattr(args, "no_augment", False),
         num_workers=getattr(args, "num_workers", 4),
         seed=getattr(args, "seed", 0),
-        n_iters=getattr(args, "n_iters", 2),
+        n_iters=getattr(args, "n_iters", None) or def_iters,
         support_fpaths=list(getattr(args, "support_fpath", []) or []),
         finetune_patches=getattr(args, "finetune_patches", 0),
         finetune_lr=getattr(args, "finetune_lr", 5e-5),
@@ -274,7 +320,7 @@ def configs_from_args(
     )
 
     infer_cfg = InferenceConfig(
-        n_rots=getattr(args, "n_rots", 4),
+        n_rots=getattr(args, "n_rots", None) or def_rots,
         batch_size=getattr(args, "infer_batch_size", 4),
         use_amp=not getattr(args, "no_amp", False),
         img_fba_p=getattr(args, "img_fba_p", "0"),

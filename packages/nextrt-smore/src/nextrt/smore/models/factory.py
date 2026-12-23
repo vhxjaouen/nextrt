@@ -8,7 +8,7 @@ from ..config import ModelConfig
 from .edsr import EDSR, JointEDSR
 from .explicit import ExplicitModel
 from .nafnet import JointNAFNet, NAFNet
-from .wdsr import JointWDSR, WDSR
+from .wdsr import ECLAREWDSR, JointWDSR, WDSR
 
 
 def build_model(
@@ -95,4 +95,13 @@ def build_model(
             scale=scale,
         )
 
-    raise ValueError(f"Unknown backbone '{cfg.backbone}'. Choose from: edsr, nafnet, wdsr.")
+    if backbone == "eclare":
+        if is_joint:
+            raise ValueError("ECLARE backbone currently supports image-only SR (use nafnet/edsr for joint labels).")
+        return ECLAREWDSR(
+            n_resblocks=cfg.wdsr_blocks,
+            num_channels=cfg.wdsr_channels,
+            scale=scale,
+        )
+
+    raise ValueError(f"Unknown backbone '{cfg.backbone}'. Choose from: edsr, nafnet, wdsr, eclare.")

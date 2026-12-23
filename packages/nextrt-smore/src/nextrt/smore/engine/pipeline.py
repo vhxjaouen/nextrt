@@ -27,6 +27,7 @@ from ..physics.io import (
     load_volume,
     lr_axis_to_z,
     normalize,
+    resolve_output_array,
     save_nifti,
     update_affine,
 )
@@ -406,7 +407,11 @@ def run_pipeline(
             if train_cfg.save_intermediate and train_cfg.n_iters > 1:
                 scales = _resolve_output_scales(vol_info, physics_cfg.init_interp)
                 new_aff = update_affine(vol_info.affine, scales, old_shape=orig_shape, new_shape=final_img.shape)
-                save_nifti(final_img, new_aff, vol_info.header, out_root / f"{stem}_iter{it}{ext}", dtype=np.float32)
+                inter_arr, inter_dt, inter_si = resolve_output_array(final_img, vol_info, physics_cfg.output_dtype)
+                save_nifti(
+                    inter_arr, new_aff, vol_info.header, out_root / f"{stem}_iter{it}{ext}",
+                    dtype=inter_dt, slope_inter=inter_si,
+                )
 
             if it < train_cfg.n_iters:
                 # Prepare thinner-slice training volume for next iSMORE iteration
@@ -464,13 +469,15 @@ def run_pipeline(
         old_shape=orig_shape,
         new_shape=final_img.shape,
     )
-    save_nifti(final_img, new_affine, vol_info.header, out_img_path, dtype=np.float32)
+    out_arr, out_dt, out_si = resolve_output_array(final_img, vol_info, physics_cfg.output_dtype)
+    save_nifti(out_arr, new_affine, vol_info.header, out_img_path, dtype=out_dt, slope_inter=out_si)
 
     if final_lbl is not None and out_lbl_path is not None:
-        save_nifti(final_lbl, new_affine, vol_info.header, out_lbl_path, dtype=np.int32)
+        save_nifti(final_lbl, new_affine, vol_info.header, out_lbl_path, dtype=np.int16)
 
     if verbose:
-        print(f"[NextRT-SMORE] Done in {time.time() - t0:.2f}s -> {out_img_path}")
+        sz_mb = out_img_path.stat().st_size / 1e6 if out_img_path.exists() else 0.0
+        print(f"[NextRT-SMORE] Done in {time.time() - t0:.2f}s -> {out_img_path} ({out_dt}, {sz_mb:.2f} MB)")
         print(f"[NextRT-SMORE] Reusable weights -> {weight_dir}")
         if out_lbl_path is not None:
             print(f"[NextRT-SMORE] Enhanced label -> {out_lbl_path}")
@@ -645,7 +652,8 @@ def run_inference(
 
     scales = _resolve_output_scales(vol_info, physics_cfg.init_interp)
     new_affine = update_affine(vol_info.affine, scales, old_shape=orig_shape, new_shape=sr_img.shape)
-    save_nifti(sr_img, new_affine, vol_info.header, out_img_path, dtype=np.float32)
+    out_arr, out_dt, out_si = resolve_output_array(sr_img, vol_info, physics_cfg.output_dtype)
+    save_nifti(out_arr, new_affine, vol_info.header, out_img_path, dtype=out_dt, slope_inter=out_si)
 
     out_lbl_path: Optional[Path] = None
     if sr_lbl is not None:
@@ -654,10 +662,11 @@ def run_inference(
         else:
             out_lbl_path = out_img_path.with_name(out_img_path.name.replace(".nii", "_lbl.nii"))
         out_lbl_path.parent.mkdir(parents=True, exist_ok=True)
-        save_nifti(sr_lbl, new_affine, vol_info.header, out_lbl_path, dtype=np.int32)
+        save_nifti(sr_lbl, new_affine, vol_info.header, out_lbl_path, dtype=np.int16)
 
     if verbose:
-        print(f"[NextRT-SMORE Infer] Done in {time.time() - t0:.2f}s -> {out_img_path}")
+        sz_mb = out_img_path.stat().st_size / 1e6 if out_img_path.exists() else 0.0
+        print(f"[NextRT-SMORE Infer] Done in {time.time() - t0:.2f}s -> {out_img_path} ({out_dt}, {sz_mb:.2f} MB)")
         if out_lbl_path is not None:
             print(f"[NextRT-SMORE Infer] Enhanced label -> {out_lbl_path}")
 

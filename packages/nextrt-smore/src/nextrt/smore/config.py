@@ -32,6 +32,9 @@ class PhysicsConfig:
     clip_max: Optional[float] = None
     clamp_floor: Optional[float] = None
     clamp_ceil: Optional[float] = None
+    # Output NIfTI dtype: "match" (preserves source integer/float precision & compact gzip),
+    # "int16", "uint16", "int32", "float16", or "float32"
+    output_dtype: str = "match"
     # Iterative Back-Projection Data Consistency (default 5 steps enforcing A(x) = y)
     dc_iters: int = 5
 

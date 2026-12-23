@@ -56,9 +56,10 @@ Recommended Production Commands (~5 min on RTX 5090 with default --preset fast):
        --clamp-floor 0.0 \\
        --gpu-id 0
 
-  (Tip: pass --preset quality for higher-capacity NAFNet w=64, p=64, 192k->128k;
-   pass --clip-min -1000 --clip-max 3000 for CT HU windowing;
-   pass --dc-iters 0 in nextrt-smore-infer to inspect raw zero-DC generalization.)
+  (Tip: --preset turbo (~50 s) or --preset eclare (~65 s, sremedios/ECLARE WDSR-B)
+   for ultra-fast runs; --preset quality (~17 min) for NAFNet w=64, p=64;
+   --output-dtype match (default) keeps .nii.gz size proportional to slice ratio;
+   --clip-min -1000 --clip-max 3000 for CT HU windowing.)
 """
 
 

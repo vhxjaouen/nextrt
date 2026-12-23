@@ -1,5 +1,6 @@
-"""WDSR and JointWDSR backbones (ported from SMORE v4.0.9 for fast baseline comparison)."""
+"""WDSR, JointWDSR, and faithful ECLARE-WDSR backbones."""
 
+from math import ceil
 from typing import Optional, Sequence, Tuple
 
 import torch
@@ -145,3 +146,88 @@ class JointWDSR(nn.Module):
         img_out = self.img_tail(x_img + y) + self.img_skip(img)
         lbl_out = self.lbl_tail(x_lbl + y)
         return img_out, lbl_out
+
+
+class _ECLAREBlock(nn.Module):
+    """Wide-activation residual block from sremedios/ECLARE (no weight_norm for fast cuDNN/AMP)."""
+
+    def __init__(self, n_feats: int, res_scale: float = 1.0):
+        super().__init__()
+        self.res_scale = res_scale
+        expand = 4
+        linear = 0.8
+        self.body = nn.Sequential(
+            nn.Conv2d(n_feats, n_feats * expand, 1, padding=0),
+            nn.ReLU(inplace=True),
+            nn.Conv2d(n_feats * expand, int(n_feats * linear), 1, padding=0),
+            nn.Conv2d(int(n_feats * linear), n_feats, 3, padding=1),
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        return x + self.body(x) * self.res_scale
+
+
+class _ECLAREUpsample(nn.Module):
+    def __init__(self, num_channels: int, scale: int, kernel_size: int = 3):
+        super().__init__()
+        self.scale = int(scale)
+        self.conv0 = nn.Conv2d(
+            num_channels,
+            self.scale,
+            kernel_size=kernel_size,
+            padding=(kernel_size - 1) // 2,
+        )
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        out = self.conv0(x)
+        if self.scale > 1:
+            out = pixel_shuffle_1d(out, self.scale)
+        return out
+
+
+class ECLAREWDSR(nn.Module):
+    """Faithful ECLARE WDSR-B with global bicubic skip & arbitrary rational scale (Remedios et al., JMI 2026).
+
+    Processes the volume in native LR space (`head -> body -> ceil(scale) pixel-shuffle`),
+    then resizes to the exact FOV-aligned HR target shape and adds a global bicubic residual
+    skip `s = resize_torch(x, (1/scale, 1))`. Works natively for any rational `scale` without
+    requiring rational pad/crop arithmetic.
+    """
+
+    def __init__(
+        self,
+        n_resblocks: int = 16,
+        num_channels: int = 256,
+        scale: Optional[float] = None,
+        order: int = 3,
+    ):
+        super().__init__()
+        self.scale = float(scale) if scale is not None else 1.0
+        self.order = int(order)
+        self.up_factor = max(1, int(ceil(self.scale)))
+
+        self.head = nn.Conv2d(1, num_channels, 3, padding=1)
+        self.body = nn.Sequential(*[_ECLAREBlock(num_channels) for _ in range(n_resblocks)])
+        self.tail = _ECLAREUpsample(num_channels, self.up_factor, kernel_size=3)
+
+    def calc_out_patch_size(self, input_patch_size: Sequence[int]) -> Tuple[int, int]:
+        dev = next(self.parameters()).device
+        with torch.no_grad():
+            dummy = torch.zeros(1, 1, int(input_patch_size[0]), int(input_patch_size[1]), device=dev)
+            out = self(dummy)
+        return int(out.shape[2]), int(out.shape[3])
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        if self.scale > 1.0:
+            s = resize_torch(x, (1.0 / self.scale, 1.0), order=self.order)
+        else:
+            s = x
+        r = self.tail(self.body(self.head(x)))
+        if r.shape[2:] != s.shape[2:]:
+            r = resize_torch(
+                r,
+                (float(self.up_factor) / self.scale, 1.0),
+                target_shape=s.shape[2:],
+                order=self.order,
+            )
+        return (r + s).clamp(0.0, 1.0)

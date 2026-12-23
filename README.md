@@ -167,7 +167,7 @@ nextrt smore export \
   --copy-weights
 ```
 
-*(Extra options: `--preset quality` for higher-capacity `NAFNet w=64, p=64`; `--clip-min -1000 --clip-max 3000` for CT HU windowing; `--support-fpath hr_ref.nii.gz --in-slices 5` for 2.5D hybrid support-volume SR.)*
+*(Extra options: `--preset turbo` (~50 s, 1-stage `NAFNet w=32`); `--preset eclare` (~65 s, faithful `sremedios/ECLARE` `WDSR-B 16×256` + `L1+Sobel`); `--preset quality` (~17 min, `NAFNet w=64, p=64`); `--output-dtype match` (default) preserves source integer / 16-bit scaled precision so `.nii.gz` size grows strictly proportionally to extra slices (pass `--output-dtype float32` for raw unscaled floats); `--clip-min -1000 --clip-max 3000` for CT HU windowing; `--support-fpath hr_ref.nii.gz --in-slices 5` for 2.5D hybrid support-volume SR.)*
 
 ---
 

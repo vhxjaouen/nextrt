@@ -167,18 +167,29 @@ def predict_volume(
 
     # ---- Step 1: Through-plane initialization & padding ----
     if is_lr_grid:
-        ps = [calc_dims_to_pad(dim, k) for dim in img_z.shape]
-        cs = [ps[0], ps[1], calc_dims_to_crop(ps[2], k)]
-        crop_slices = tuple(slice(None, -c) if c != 0 else slice(None) for c in cs)
-
-        img_work = np.pad(img_z, ((0, ps[0]), (0, ps[1]), (0, ps[2])), mode="edge")
-        if lbl_memb_z is not None:
-            lbl_work = np.pad(
-                lbl_memb_z, ((0, ps[0]), (0, ps[1]), (0, ps[2]), (0, 0)), mode="edge"
-            )
-        else:
+        if model_cfg.backbone.lower() == "eclare":
+            # ECLAREWDSR outputs exact ideal_size(D_lr, k) directly without rational padding
+            if infer_cfg.n_rots > 2:
+                sq = max(img_z.shape[0], img_z.shape[1])
+                img_work, sq_pads = target_pad(img_z, (sq, sq, img_z.shape[2]), mode="edge")
+            else:
+                img_work = img_z
+                sq_pads = None
             lbl_work = None
-        sq_pads = None
+            crop_slices = None
+        else:
+            ps = [calc_dims_to_pad(dim, k) for dim in img_z.shape]
+            cs = [ps[0], ps[1], calc_dims_to_crop(ps[2], k)]
+            crop_slices = tuple(slice(None, -c) if c != 0 else slice(None) for c in cs)
+
+            img_work = np.pad(img_z, ((0, ps[0]), (0, ps[1]), (0, ps[2])), mode="edge")
+            if lbl_memb_z is not None:
+                lbl_work = np.pad(
+                    lbl_memb_z, ((0, ps[0]), (0, ps[1]), (0, ps[2]), (0, 0)), mode="edge"
+                )
+            else:
+                lbl_work = None
+            sq_pads = None
     else:
         if physics_cfg.init_interp:
             if physics_cfg.interp_order in (0, 1, 3):
